@@ -1,0 +1,45 @@
+// RetroYTM native (Avkon C++), Nokia 808 Belle, built with the S60 3.2 SDK. UID 0xE7A3D505.
+// One app: UI (ui_*, app) + service layer (service, adapters, settings, ...) + player + net + core.
+// No STL anywhere: core uses yt::Str / yt::Vec (MACRO YT_OWN_CONTAINERS).
+TARGET          retroytmn.exe
+TARGETTYPE      exe
+UID             0x100039CE 0xE7A3D505
+SECUREID        0xE7A3D505
+VENDORID        0
+CAPABILITY      NetworkServices LocalServices ReadUserData WriteUserData UserEnvironment ReadDeviceData SwEvent
+EPOCSTACKSIZE   0x10000
+EPOCHEAPSIZE    0x40000 0x1000000
+
+MACRO           YT_OWN_CONTAINERS
+MACRO           RYTMN_NO_STL
+
+SOURCEPATH      ..\symbian
+SOURCE          app.cpp real_model.cpp
+SOURCE          ui_view.cpp ui_page.cpp ui_player.cpp ui_engine.cpp ui_gfx.cpp
+SOURCE          ui_thumbs.cpp ui_model.cpp ui_text.cpp ui_fakemodel.cpp ui_log.cpp
+SOURCE          service.cpp adapters.cpp settings.cpp localscan.cpp scrobble.cpp thumbs.cpp auth.cpp
+SOURCE          net.cpp player.cpp queue.cpp cache.cpp volkeys.cpp
+
+SOURCEPATH      ..\core
+SOURCE          json.cpp ytm.cpp hls.cpp id3.cpp translit.cpp
+
+SOURCEPATH      ..\data
+START RESOURCE  retroytmn.rss
+HEADER
+TARGETPATH      \resource\apps
+END
+START RESOURCE  retroytmn_reg.rss
+TARGETPATH      \private\10003a3f\import\apps
+END
+
+USERINCLUDE     ..\symbian ..\core
+SYSTEMINCLUDE   \epoc32\include
+SYSTEMINCLUDE   \epoc32\include\stdapis
+
+STATICLIBRARY   rtlscore.lib bearssl.lib
+LIBRARY         euser.lib apparc.lib cone.lib eikcore.lib eikcoctl.lib eikctl.lib eikdlg.lib
+LIBRARY         avkon.lib ws32.lib apgrfx.lib fbscli.lib bitgdi.lib gdi.lib efsrv.lib bafl.lib
+LIBRARY         imageconversion.lib charconv.lib hal.lib
+LIBRARY         esock.lib insock.lib commdb.lib random.lib
+LIBRARY         mediaclientaudio.lib estlib.lib libc.lib libm.lib
+LIBRARY         remconcoreapi.lib remconinterfacebase.lib

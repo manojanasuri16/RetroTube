@@ -1,0 +1,13 @@
+# build output
+native-app/build/
+native-app/dist/
+native-app/cert/
+*.sis
+*.zip
+# PC probe output and the user's own signed-in answers (personal feeds): never committed
+probe_out/
+native-app/tests/data/fixtures_signed_in/
+cookies*.txt
+cookie.txt
+__pycache__/
+/tmp/
