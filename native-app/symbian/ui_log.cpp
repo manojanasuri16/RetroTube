@@ -5,8 +5,8 @@
 #include "ui_log.h"
 #include "log.h"
 
-_LIT(KUiLogE, "E:\\retroytmn_log.txt");
-_LIT(KUiLogC, "C:\\data\\retroytmn_log.txt");
+_LIT(KUiLogE, "E:\\retrotube_log.txt");
+_LIT(KUiLogC, "C:\\data\\retrotube_log.txt");
 const TInt KUiLogMax = 256 * 1024;   // truncated on start when bigger
 
 static RFs* gLogFs = NULL;
@@ -135,7 +135,7 @@ void UiWatchdogStart()
     if (gWdUp) return;
     gWdQuit = 0;
     TBuf<24> name;
-    name.Format(_L("RetroYTMWd%x"), (TInt)User::FastCounter() & 0xffff);
+    name.Format(_L("RetroTubeWd%x"), (TInt)User::FastCounter() & 0xffff);
     if (gWd.Create(name, WatchdogMain, 0x2000, NULL, NULL, EOwnerProcess) != KErrNone) return;
     gWd.SetPriority(EPriorityMore);
     gWd.Resume();

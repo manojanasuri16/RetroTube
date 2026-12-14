@@ -471,7 +471,7 @@ void CUiPage::BuildL()
         LibRowL(EActLib, ELibSettings, _L("Settings"), _L("Playback, text"), EIcGear);
         LibRowL(EActLib, ELibBench, _L("Scroll test"), _L("60 rows, frame stats in the log"), EIcQueue);
         AddL(EBTitle, iView.U(46)).iText = TextL(_L("About"));
-        AddL(EBText, iView.U(80)).iText = TextL(_L("RetroYTM native. Unofficial music client. "
+        AddL(EBText, iView.U(80)).iText = TextL(_L("RetroTube. Unofficial YouTube client. "
                                                    "The library here stays on this phone; sign-in is optional."));
         break;
         }
@@ -492,7 +492,7 @@ void CUiPage::BuildL()
                 m.Setting(ESetHighQuality) ? _L("On") : _L("Off"), EIcGear);
         AddL(EBTitle, iView.U(46)).iText = TextL(_L("App"));
         LibRowL(EActSetting, KSetBench, _L("Scroll test"), _L("60 rows, frame stats in the log"), EIcQueue);
-        LibRowL(EActSetting, KSetExit, _L("Exit"), _L("Close RetroYTM"), EIcClose);
+        LibRowL(EActSetting, KSetExit, _L("Exit"), _L("Close RetroTube"), EIcClose);
         break;
         }
     case EPageSearch:

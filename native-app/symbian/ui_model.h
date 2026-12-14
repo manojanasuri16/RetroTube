@@ -7,7 +7,8 @@
 #define UI_MODEL_H
 #include <e32base.h>
 
-enum TUiKind { EKindSong = 0, EKindVideo, EKindAlbum, EKindPlaylist, EKindArtist, EKindMood };
+enum TUiKind { EKindSong = 0, EKindVideo, EKindAlbum, EKindPlaylist, EKindArtist, EKindMood,
+               EKindText };   // EKindText: a row that only shows text (a comment), no action
 
 class CUiItem : public CBase
     {

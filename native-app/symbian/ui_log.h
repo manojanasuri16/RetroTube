@@ -1,4 +1,4 @@
-// ui_log: E:\retroytmn_log.txt (C:\data\ when there is no card) + a microsecond clock.
+// ui_log: E:\retrotube_log.txt (C:\data\ when there is no card) + a microsecond clock.
 #ifndef UI_LOG_H
 #define UI_LOG_H
 #include <e32base.h>

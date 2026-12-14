@@ -104,7 +104,7 @@ yt::Str CScrobbler::Meta(const TQItem& aItem, TInt aDurMs, const char*, TInt, TB
     id.Copy(aItem.iId);
     yt::Str ids = tc::Str8(id);
     yt::Str m = "{\"artist_name\":" + Q(artist) + ",\"track_name\":" + Q(title) + ",\"additional_info\":{";
-    m += "\"media_player\":\"RetroYTM\",\"submission_client\":\"RetroYTM\",\"submission_client_version\":" + Q(iVersion);
+    m += "\"media_player\":\"RetroTube\",\"submission_client\":\"RetroTube\",\"submission_client_version\":" + Q(iVersion);
     m += ",\"music_service\":\"music.youtube.com\",\"origin_url\":" + Q("https://music.youtube.com/watch?v=" + ids);
     if (aDurMs > 0) { char n[24]; sprintf(n, ",\"duration_ms\":%d", aDurMs); m += n; }
     m += "}}";
@@ -122,7 +122,7 @@ yt::Str CScrobbler::ListenJson(const TListen& aL)
 
 void CScrobbler::Send(const yt::Str& aKind, const yt::Str& aPayload, TInt aTag)
 {
-    yt::Str hdr = "Authorization: Token " + iSet.iLbToken + "\r\nContent-Type: application/json\r\nUser-Agent: RetroYTM";
+    yt::Str hdr = "Authorization: Token " + iSet.iLbToken + "\r\nContent-Type: application/json\r\nUser-Agent: RetroTube";
     yt::Str body = "{\"listen_type\":" + Q(aKind) + ",\"payload\":" + aPayload + "}";
     if (iHub.Post(*this, aTag, KApi, hdr, body, KNetPrioPrefetch) <= 0) {
         if (aTag == ETagBatch) iBusy = 0;

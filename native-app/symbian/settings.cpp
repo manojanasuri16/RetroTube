@@ -57,7 +57,7 @@ CSettings* CSettings::NewL(RFs& aFs, const TDesC& aDir)
     s->iVolumeStep = 5; s->iRepeat = 0; s->iShuffle = EFalse; s->iAutoplay = ETrue;
     s->iRomanize = EFalse; s->iHighQuality = ETrue; s->iSleepMin = 0; s->iIap = 0; s->iSessionAt = 0;
     s->iStartOn = 0; s->iLastOffline = EFalse; s->iResumeMs = 0;
-    s->iSortLiked = 0; s->iSortOther = 0;
+    s->iSortLiked = 0; s->iSortOther = 0; s->iVideoHeight = 360;
     s->LoadL();
     if (s->iMusicDirs.Count() == 0) s->SetMusicDirsDefault();
     CleanupStack::Pop();
@@ -128,6 +128,7 @@ void CSettings::LoadL()
         else if (KeyIs(k, "resume_ms")) iResumeMs = Max(0, n);
         else if (KeyIs(k, "sort_liked")) iSortLiked = Max(0, Min(5, n));
         else if (KeyIs(k, "sort_other")) iSortOther = Max(0, Min(5, n));
+        else if (KeyIs(k, "video_height")) iVideoHeight = Max(144, Min(1080, n));
         else if (KeyIs(k, "resume_id")) { iResumeId.Zero(); tc::ToUtf16(v.Left(24), iResumeId); }
         else if (KeyIs(k, "download_dir")) { iDownloadDir.Zero(); tc::ToUtf16(v, iDownloadDir); }
         else if (KeyIs(k, "lb_token")) iLbToken = tc::Str8(v);
@@ -161,6 +162,7 @@ void CSettings::SaveL()
     PUTN("sleep", iSleepMin); PUTN("iap", iIap); PUTN("session_at", iSessionAt);
     PUTN("start_on", iStartOn); PUTN("last_offline", iLastOffline ? 1 : 0); PUTN("resume_ms", iResumeMs);
     PUTN("sort_liked", iSortLiked); PUTN("sort_other", iSortOther);
+    PUTN("video_height", iVideoHeight);
     #undef PUTN
     yt::Str u = tc::ToUtf8(iDownloadDir);
     out.ReAllocL(out.Length() + u.size() + iLbToken.size() + iVisitor.size() + iClientVersion.size() + 128);

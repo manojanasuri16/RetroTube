@@ -1,4 +1,4 @@
-// Tiny shared logger: E:\retroytmn_log.txt (header only, thread-safe: no shared
+// Tiny shared logger: E:\retrotube_log.txt (header only, thread-safe: no shared
 // state, each call opens its own RFs/RFile and appends one line).
 //   LogLine("text");  LogF("net %d ms", ms);  (Symbian format: %d %u %x %s(char*) %S(TDesC8*))
 #ifndef YT_LOG_H
@@ -7,7 +7,7 @@
 #include <e32base.h>
 #include <f32file.h>
 
-_LIT(KYtLogPath, "E:\\retroytmn_log.txt");
+_LIT(KYtLogPath, "E:\\retrotube_log.txt");
 
 static inline void LogLine(const char* aText)
 {

@@ -44,7 +44,7 @@ class CPlayer : public CBase,
                 public MVolKeyObserver
 {
 public:
-    // aDataDir: app folder on the card, e.g. "E:\\RetroYTM\\" (cache\ under it, history.txt, downloads.txt).
+    // aDataDir: app folder on the card, e.g. "E:\\Data\\RetroTube\\" (cache\ under it, history.txt, downloads.txt).
     // aSrc/aFetch may be NULL (local files only).
     static CPlayer* NewL(MPlayerObserver& aObs, RFs& aFs, const TDesC& aDataDir,
                          IStreamSource* aSrc, ISegmentFetcher* aFetch);
@@ -91,6 +91,8 @@ public:
     TInt Volume() const { return iVolStep; }
     CVolKeys& VolKeys() { return *iVol; }
     TInt StartVolumeKeys() { return iVol ? iVol->Start() : KErrNotSupported; }
+    // the video screen takes the volume and media keys while it is shown (NULL = back to audio)
+    void SetKeyTarget(MVolKeyObserver* aTarget) { iKeyTarget = aTarget; }
 
     // ---- sleep timer
     void SetSleepMinutes(TInt aMin);                      // 0 = off
@@ -166,6 +168,7 @@ private:
     CCache* iCache;
     CHistory* iHistory;
     CVolKeys* iVol;
+    MVolKeyObserver* iKeyTarget;   // video screen while shown
     CPeriodic* iTimer;
     CMdaAudioPlayerUtility* iAudio;
     CMdaAudioPlayerUtility* iDead;   // closed in a callback, deleted later

@@ -10,6 +10,7 @@ mkdir -p "$OUT"
 core_for() {   # core sources per test (json.cpp defines yt::Str::npos for own containers)
   case "$1" in
     ytv) echo "../core/json.cpp ../core/ytm.cpp ../core/ytv.cpp" ;;
+    vconv) echo "../core/json.cpp ../core/ytm.cpp ../core/ytv.cpp ../core/vconv.cpp" ;;
     hls) echo "../core/hls.cpp ../core/json.cpp" ;;
     mp4) echo "../core/mp4.cpp ../core/json.cpp" ;;
     *) echo "../core/$1.cpp" ;;

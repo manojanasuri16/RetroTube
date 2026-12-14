@@ -1,4 +1,5 @@
 #include "adapters.h"
+#include "ytv.h"
 #include "hls.h"
 #include "textconv.h"
 #include "log.h"
@@ -35,6 +36,12 @@ TInt CNetHub::Add(TInt aId, MNetClient& aClient, TInt aTag)
 TInt CNetHub::Get(MNetClient& aClient, TInt aTag, const yt::Str& aUrl, const yt::Str& aHeaders, TInt aPrio)
 {
     return Add(iNet->Get(tc::Ptr8(aUrl), tc::Ptr8(aHeaders), aPrio), aClient, aTag);
+}
+
+TInt CNetHub::GetToFile(MNetClient& aClient, TInt aTag, const yt::Str& aUrl, const yt::Str& aHeaders,
+                        const TDesC& aPath, TBool aAppend, TInt aPrio)
+{
+    return Add(iNet->GetToFile(tc::Ptr8(aUrl), tc::Ptr8(aHeaders), aPath, aAppend, aPrio), aClient, aTag);
 }
 
 TInt CNetHub::Post(MNetClient& aClient, TInt aTag, const yt::Str& aUrl, const yt::Str& aHeaders,
@@ -162,7 +169,7 @@ void CYtSession::Ensure(MSessionWaiter& aWaiter)
     iWaiters.Append(&aWaiter);
     if (iBusy) return;
     iBusy = ETrue;
-    yt::Request r = yt::SessionRequest();
+    yt::Request r = yt::VSessionRequest();          // www.youtube.com: visitorData + WEB client version
     TInt id = iHub.Send(*this, 1, r, KNetPrioUser);
     if (id <= 0) Finish(id < 0 ? id : KErrGeneral);
 }
@@ -176,7 +183,7 @@ void CYtSession::NetReply(TInt, TInt aErr, TInt aHttp, const TDesC8& aBody)
     }
     yt::Str html((const char*)aBody.Ptr(), (size_t)aBody.Length());
     yt::Str visitor, version;
-    yt::ParseSession(html, visitor, version);
+    yt::ParseVSession(html, visitor, version);
     if (visitor.empty()) { LogLine("session: no visitorData in page"); Finish(KErrNotFound); return; }
     iSession.visitor = visitor;
     iSession.version = version;

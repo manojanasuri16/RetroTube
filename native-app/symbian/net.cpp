@@ -197,8 +197,8 @@ void CWorker::StopNet()
     iConnUp = EFalse;
 }
 
-_LIT(KIapOverride, "E:\\retroytmn_iap.txt");
-_LIT(KIapLast, "E:\\Data\\RetroYTMN\\iap.txt");
+_LIT(KIapOverride, "E:\\retrotube_iap.txt");
+_LIT(KIapLast, "E:\\Data\\RetroTube\\iap.txt");
 
 TInt CWorker::ReadIntFile(const TDesC& aPath)
 {
@@ -833,7 +833,7 @@ void CNet::ConstructL()
     g_arg.iM = iImpl;
     g_arg.iStat = &iStatus;
     TBuf<24> name;
-    name.Format(_L("RetroYTMNet%x"), (TInt)User::FastCounter() & 0xffff);
+    name.Format(_L("RetroTubeNet%x"), (TInt)User::FastCounter() & 0xffff);
     User::LeaveIfError(iImpl->iThread.Create(name, WorkerMain, KWorkerStack, KWorkerHeapMin,
         KWorkerHeapMax, &g_arg, EOwnerProcess));
     iImpl->iThread.SetPriority(EPriorityLess);

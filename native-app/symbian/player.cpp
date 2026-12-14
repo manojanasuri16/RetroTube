@@ -89,7 +89,7 @@ private:
 // ------------------------------------------------------------------ setup
 CPlayer::CPlayer(MPlayerObserver& aObs, RFs& aFs, IStreamSource* aSrc, ISegmentFetcher* aFetch)
     : iObs(aObs), iFs(aFs), iSrc(aSrc), iFetch(aFetch), iTagger(NULL), iQ(NULL), iCache(NULL),
-      iHistory(NULL), iVol(NULL), iTimer(NULL), iAudio(NULL), iDead(NULL), iState(EPlayIdle),
+      iHistory(NULL), iVol(NULL), iKeyTarget(NULL), iTimer(NULL), iAudio(NULL), iDead(NULL), iState(EPlayIdle),
       iPosMs(0), iOpenedMs(0), iAudioDurMs(0), iLocalDurMs(0), iWantPlay(EFalse), iOpening(EFalse),
       iAudioReady(EFalse), iAutoplay(ETrue), iSleepAtEnd(EFalse), iFails(0), iErrTicks(0),
       iVolStep(5), iNextTag(1), iSleepMin(0), iTickCount(0), iLastToggleTick(0), iStallPos(-1), iStallTicks(0), iStallStage(0), iSleepUntilTick(0),
@@ -529,12 +529,14 @@ void CPlayer::SetVolumeStep(TInt aDelta) { SetVolume(iVolStep + aDelta); }
 
 void CPlayer::VolumeKey(TInt aDir)
 {
+    if (iKeyTarget) { iKeyTarget->VolumeKey(aDir); return; }
     LogF("player volume key %d -> step %d", aDir, iVolStep + aDir);
     SetVolume(iVolStep + aDir);
 }
 
 void CPlayer::MediaKey(TInt aCmd)
 {
+    if (iKeyTarget) { iKeyTarget->MediaKey(aCmd); return; }
     LogF("player media key %d (state %d)", aCmd, (TInt)iState);
     TBool playing = iState == EPlayPlaying || (iWantPlay && iState == EPlayLoading);
     switch (aCmd) {

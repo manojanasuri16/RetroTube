@@ -1,5 +1,5 @@
 // settings.h: persisted settings (settings.txt) and the library (likes.txt, recent searches)
-// under E:\Data\RetroYTMN\. Plain "key=value" UTF-8 lines. History / offline lists are owned by
+// under E:\Data\RetroTube\. Plain "key=value" UTF-8 lines. History / offline lists are owned by
 // CPlayer (history.txt, downloads.txt in the same folder); LoadHistoryL / LoadOfflineL read them.
 #ifndef YT_SETTINGS_H
 #define YT_SETTINGS_H
@@ -8,7 +8,7 @@
 #include "queue.h"
 #include "ytstr.h"
 
-_LIT(KDataDirDefault, "E:\\Data\\RetroYTMN\\");
+_LIT(KDataDirDefault, "E:\\Data\\RetroTube\\");
 
 class CSettings : public CBase
 {
@@ -37,6 +37,7 @@ public:
     TInt iResumeMs;
     TInt iSortLiked;                   // track list sort (CUiPage TSort): liked music / other lists
     TInt iSortOther;
+    TInt iVideoHeight;                 // preferred video height (144..1080), 360 = default
     const TDesC& Dir() const { return iDir; }
     void SetMusicDirsDefault();
     void AddMusicDirL(const TDesC& aDir);

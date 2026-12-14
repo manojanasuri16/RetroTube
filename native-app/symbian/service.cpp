@@ -1,9 +1,10 @@
 #include "service.h"
+#include "vconv.h"
 #include "auth.h"
 #include "textconv.h"
 #include "log.h"
 
-_LIT(KCookieDirNote, "No sign-in cookie in E:\\Data\\RetroYTM\\cookie.txt");
+_LIT(KCookieDirNote, "No sign-in cookie in E:\\Data\\RetroTube\\cookie.txt");
 
 // ------------------------------------------------------------------ setup
 CService* CService::NewL(RFs& aFs, const TDesC& aDataDir, MServiceObserver& aObs, const TDesC8& aVersion)
@@ -216,7 +217,10 @@ TInt CService::Search(const TDesC& aQuery, const char* aFilter)
 {
     NEWJOB(EReqSearch);
     j->iA = tc::ToUtf8(aQuery);
-    j->iB = aFilter ? aFilter : "";
+    yt::Str f = aFilter ? aFilter : "";
+    if (f == "songs" || f == "albums") f = "";       // RetroYTM's music filters
+    else if (f == "artists") f = "channels";
+    j->iB = f;
     TRAP_IGNORE(iLibrary->AddSearchL(aQuery));
     return Submit(j);
 }
@@ -264,20 +268,24 @@ TInt CService::Next(const TDesC8& aVideoId, const TDesC8& aPlaylistId)
     return Submit(j);
 }
 
-TInt CService::Lyrics(const TDesC& aTitle, const TDesC& aArtist, const TDesC& aAlbum, TInt aSecs)
+TInt CService::Description(const TDesC8& aVideoId)
 {
     NEWJOB(EReqLyrics);
-    j->iA = tc::ToUtf8(aTitle); j->iB = tc::ToUtf8(aArtist); j->iC = tc::ToUtf8(aAlbum); j->iN = aSecs;
+    j->iA = tc::Str8(aVideoId);
+    return Submit(j);
+}
+
+TInt CService::Comments(const TDesC8& aVideoId)
+{
+    NEWJOB(EReqComments);
+    j->iA = tc::Str8(aVideoId);
     return Submit(j);
 }
 
 
 TInt CService::Library(TLibraryKind aKind)
 {
-    static const char* const KIds[] = { "FEmusic_liked_playlists", "FEmusic_liked_albums",
-                                        "FEmusic_library_corpus_artists", "FEmusic_liked_videos" };
     NEWJOB(EReqLibrary);
-    j->iA = KIds[aKind < 0 || aKind > 3 ? 0 : aKind];
     j->iN = aKind;
     if (!SignedIn()) { j->iStage = -1; j->iErr = "Sign in first"; }
     return Submit(j);
@@ -287,7 +295,7 @@ TInt CService::Rate(const TDesC8& aVideoId, TRating aRating)
 {
     NEWJOB(EReqRate);
     j->iA = tc::Str8(aVideoId);
-    j->iB = aRating == ERateLike ? "like" : aRating == ERateDislike ? "dislike" : "none";
+    j->iN = aRating == ERateLike ? 1 : aRating == ERateDislike ? -1 : 0;
     if (!SignedIn()) { j->iStage = -1; j->iErr = "Sign in first"; }
     return Submit(j, EFalse);
 }
@@ -314,7 +322,7 @@ TInt CService::SignIn()
     yt::Str ck = auth::ReadCookieFile(iFs, KCookieFile);
     if (ck.empty()) {
         j->iStage = -1;
-        j->iErr = "No sign-in cookie in E:\\Data\\RetroYTM\\cookie.txt";
+        j->iErr = "No sign-in cookie in E:\\Data\\RetroTube\\cookie.txt";
         return Submit(j);
     }
     iSession->SetCookie(ck);
@@ -358,37 +366,44 @@ void CService::SendPart(TJob* aJob, const yt::Request& aReq, TInt aPart)
 void CService::SendJob(TJob* j)
 {
     yt::Session& s = iSession->S();
+    // music.youtube.com endpoints (account, playlist edits) want WEB_REMIX's own version
+    yt::Session m = s;
+    m.version = yt::Str();
     j->iLeft = 1;
     switch (j->iKind) {
-    case EReqHome:
-        SendPart(j, j->iA.empty() ? yt::HomeRequest(s) : yt::BrowseRequest(s, "FEmusic_home", j->iA), 0); break;
-    case EReqHomeMore: SendPart(j, yt::HomeMoreRequest(s, j->iA), 0); break;
-    case EReqExplore:
-        j->iLeft = 3;
-        j->iShelves.clear();
-        SendPart(j, yt::ExploreRequest(s), 0);
-        if (iJobs.Find(j) != KErrNotFound) SendPart(j, yt::BrowseRequest(s, "FEmusic_charts"), 1);
-        if (iJobs.Find(j) != KErrNotFound) SendPart(j, yt::BrowseRequest(s, "FEmusic_moods_and_genres"), 2);
+    case EReqHome: SendPart(j, yt::VHomeRequest(s), 0); break;
+    case EReqHomeMore: SendPart(j, yt::VMoreRequest(s, "browse", j->iA), 0); break;
+    case EReqExplore: SendPart(j, yt::VSubscriptionsRequest(s), 0); break;
+    case EReqSearch: SendPart(j, yt::VSearchRequest(s, j->iA, j->iB), 0); break;
+    case EReqSearchMore: SendPart(j, yt::VMoreRequest(s, "search", j->iA), 0); break;
+    case EReqSuggest: SendPart(j, yt::VSuggestRequest(j->iA), 0); break;
+    case EReqBrowse: {
+        const yt::Str& id = j->iA;
+        if (id.size() > 2 && id.substr(0, 2) == "UC") SendPart(j, yt::VChannelVideosRequest(s, id), 0);
+        else if (id.size() > 2 && id.substr(0, 2) == "VL") SendPart(j, yt::VPlaylistRequest(s, id.substr(2)), 0);
+        else SendPart(j, yt::VBrowseRequest(s, id, j->iB), 0);
+        break; }
+    case EReqBrowseMore: SendPart(j, yt::VMoreRequest(s, "browse", j->iA), 0); break;
+    case EReqRelated: SendPart(j, yt::VNextRequest(s, j->iA), 0); break;
+    case EReqNext: SendPart(j, yt::VNextRequest(s, j->iA, j->iB), 0); break;
+    case EReqLyrics: SendPart(j, yt::VNextRequest(s, j->iA), 0); break;
+    case EReqComments:
+        if (j->iStage == 0) SendPart(j, yt::VNextRequest(s, j->iA), 0);
+        else SendPart(j, yt::VMoreRequest(s, "next", j->iC), 0);
         break;
-    case EReqSearch: SendPart(j, yt::SearchRequest(s, j->iA, j->iB.c_str()), 0); break;
-    case EReqSearchMore: SendPart(j, yt::SearchMoreRequest(s, j->iA), 0); break;
-    case EReqSuggest: SendPart(j, yt::SuggestRequest(s, j->iA), 0); break;
-    case EReqBrowse: SendPart(j, yt::BrowseRequest(s, j->iA, j->iB), 0); break;
-    case EReqBrowseMore: SendPart(j, yt::BrowseMoreRequest(s, j->iA, j->iN != 0), 0); break;
-    case EReqRelated:
-        if (j->iStage == 0) SendPart(j, yt::NextRequest(s, j->iA, ""), 0);
-        else SendPart(j, yt::BrowseRequest(s, j->iC), 0);
-        break;
-    case EReqNext: SendPart(j, yt::NextRequest(s, j->iA, j->iB), 0); break;
-    case EReqLyrics:
-        if (j->iStage == 0) SendPart(j, yt::LyricsRequest(j->iA, j->iB, j->iC, j->iN), 0);
-        else SendPart(j, yt::LyricsSearchRequest(j->iA, j->iB), 0);
-        break;
-    case EReqLibrary: SendPart(j, yt::LibraryRequest(s, j->iA), 0); break;
-    case EReqAccount: SendPart(j, yt::AccountRequest(s), 0); break;
-    case EReqRate: SendPart(j, yt::RateRequest(s, j->iA, j->iB), 0); break;
-    case EReqPlaylistAdd: SendPart(j, yt::PlaylistAddRequest(s, j->iA, j->iB), 0); break;
-    case EReqPlaylistCreate: SendPart(j, yt::PlaylistCreateRequest(s, j->iA, j->iB), 0); break;
+    case EReqLibrary: {
+        switch (j->iN) {
+        case ELibAlbums: SendPart(j, yt::VWatchLaterRequest(s), 0); break;
+        case ELibArtists: SendPart(j, yt::VBrowseRequest(s, "FEchannels"), 0); break;
+        case ELibSongs: SendPart(j, yt::VLikedRequest(s), 0); break;
+        case ELibHistoryYt: SendPart(j, yt::VHistoryRequest(s), 0); break;
+        default: SendPart(j, yt::VBrowseRequest(s, "FEplaylist_aggregation"), 0); break;
+        }
+        break; }
+    case EReqAccount: SendPart(j, yt::AccountRequest(m), 0); break;
+    case EReqRate: SendPart(j, yt::VLikeRequest(s, j->iA, j->iN), 0); break;
+    case EReqPlaylistAdd: SendPart(j, yt::PlaylistAddRequest(m, j->iA, j->iB), 0); break;
+    case EReqPlaylistCreate: SendPart(j, yt::PlaylistCreateRequest(m, j->iA, j->iB), 0); break;
     default: break;
     }
 }
@@ -408,133 +423,170 @@ void CService::NetReply(TInt aTag, TInt aErr, TInt aHttp, const TDesC8& aBody)
     TJob* j = FindJob(aTag / 4);
     if (!j) return;
     TInt part = aTag & 3;
+    (void)part;
     if (aErr != KErrNone) {
-        if (j->iKind == EReqLyrics && j->iStage == 0) {        // no exact match: LRCLIB search
-            j->iStage = 1;
-            SendJob(j);
-            return;
-        }
-        if (j->iKind == EReqLyrics && aHttp == 404) {
-            TInt req = j->iReq;
-            Drop(j);
-            yt::Lyrics none;
-            iObs.LyricsReady(req, EFalse, none);
-            return;
-        }
-        if (j->iKind == EReqExplore) {          // one part failed: keep the others
-            j->iLeft--;
-            if (j->iLeft > 0) return;
-            if (j->iShelves.size() == 0) { FailJob(j, aErr, aHttp); return; }
-            Deliver(j, -1, yt::Str());
-            return;
-        }
         FailJob(j, aErr, aHttp);
         return;
     }
     Deliver(j, part, yt::Str((const char*)aBody.Ptr(), (size_t)aBody.Length()));
 }
 
-// parse + hand to the observer. aPart -1: explore finished with what it has.
-void CService::Deliver(TJob* j, TInt aPart, const yt::Str& aBody)
+// parse + hand to the observer (ytv answers, shown through the ytm structures, see core/vconv.h)
+void CService::Deliver(TJob* j, TInt /*aPart*/, const yt::Str& aBody)
 {
     TInt req = j->iReq;
     switch (j->iKind) {
     case EReqHome: case EReqHomeMore: {
-        yt::Home h;
+        yt::VFeed f;
         TBool more = j->iKind == EReqHomeMore;
-        TBool ok = more ? yt::ParseFeed(aBody, h.shelves, h.cont) : yt::ParseHome(aBody, h);
+        TBool ok = yt::ParseVFeed(aBody, f);
         Drop(j);
         if (!ok) { iObs.ServiceError(req, more ? EReqHomeMore : EReqHome, _L("Unreadable answer")); return; }
+        yt::Home h;
+        yt::Shelf sh;
+        yt::VFeedToShelf(f, more ? yt::Str() : yt::Str("Recommended"), sh);
+        h.cont = f.cont;
+        if (sh.items.size()) h.shelves.push_back(sh);
         iObs.HomeReady(req, h, more);
         return; }
     case EReqExplore: {
-        if (aPart >= 0) {
-            yt::Vec<yt::Shelf> sh;
-            yt::Str cont;
-            if (yt::ParseFeed(aBody, sh, cont)) {
-                // keep explore, charts, moods in request order: parts arrive in any order, so tag them
-                for (size_t i = 0; i < sh.size(); i++) j->iShelves.push_back(sh[i]);
-            }
-            if (--j->iLeft > 0) return;
-        }
-        yt::Vec<yt::Shelf> out = j->iShelves;
+        yt::VFeed f;
+        TBool ok = yt::ParseVFeed(aBody, f);
         Drop(j);
-        if (out.size() == 0) { iObs.ServiceError(req, EReqExplore, _L("Nothing found")); return; }
+        if (!ok) { iObs.ServiceError(req, EReqExplore, _L("Unreadable answer")); return; }
+        yt::Vec<yt::Shelf> out;
+        yt::Shelf sh;
+        yt::VFeedToShelf(f, "Subscriptions", sh);
+        if (sh.items.size()) out.push_back(sh);
+        if (out.size() == 0) { iObs.ServiceError(req, EReqExplore, _L("No new videos from your subscriptions")); return; }
         iObs.ExploreReady(req, out);
         return; }
     case EReqSearch: case EReqSearchMore: {
-        yt::Vec<yt::Item> items;
-        yt::Str cont;
+        yt::VFeed f;
         TBool more = j->iKind == EReqSearchMore;
-        TBool ok = yt::ParseSearch(aBody, items, cont);
+        TBool ok = yt::ParseVFeed(aBody, f);
         Drop(j);
         if (!ok) { iObs.ServiceError(req, more ? EReqSearchMore : EReqSearch, _L("Unreadable answer")); return; }
-        iObs.SearchReady(req, items, cont, more);
+        yt::Vec<yt::Item> items;
+        yt::VItemsToItems(f.items, items);
+        iObs.SearchReady(req, items, f.cont, more);
         return; }
     case EReqSuggest: {
         yt::Vec<yt::Str> t;
-        TBool ok = yt::ParseSuggest(aBody, t);
+        TBool ok = yt::ParseVSuggest(aBody, t);
         Drop(j);
         if (ok) iObs.SuggestReady(req, t);
         return; }
     case EReqBrowse: {
-        yt::Page pg;
-        TBool ok = yt::ParseBrowse(aBody, pg);
+        const yt::Str id = j->iA;
         Drop(j);
+        yt::Page pg;
+        TBool ok;
+        if (id.size() > 2 && id.substr(0, 2) == "UC") {
+            yt::VChannel ch;
+            ok = yt::ParseVChannel(aBody, ch);
+            if (ok) yt::VChannelToPage(ch, pg);
+        } else if (id.size() > 2 && id.substr(0, 2) == "VL") {
+            yt::VPlaylist p;
+            ok = yt::ParseVPlaylist(aBody, p);
+            if (ok) yt::VPlaylistToPage(p, pg);
+        } else {
+            yt::VFeed f;
+            ok = yt::ParseVFeed(aBody, f);
+            if (ok) { yt::Shelf sh; yt::VFeedToShelf(f, "", sh); pg.shelves.push_back(sh); }
+        }
         if (!ok) { iObs.ServiceError(req, EReqBrowse, _L("Unreadable answer")); return; }
         iObs.PageReady(req, EReqBrowse, pg);
         return; }
     case EReqBrowseMore: {
-        yt::Vec<yt::Item> items;
-        yt::Str cont;
-        bool isNew = false;
-        TBool ok = yt::ParseBrowseMore(aBody, items, cont, isNew);
+        yt::VFeed f;
+        TBool ok = yt::ParseVFeed(aBody, f);
         Drop(j);
         if (!ok) { iObs.ServiceError(req, EReqBrowseMore, _L("Unreadable answer")); return; }
-        TBool nw = isNew;
-        iObs.PageMoreReady(req, items, cont, nw);
+        yt::Vec<yt::Item> items;
+        yt::VItemsToItems(f.items, items);
+        iObs.PageMoreReady(req, items, f.cont, ETrue);
         return; }
     case EReqRelated: {
+        yt::VWatch w;
+        TBool ok = yt::ParseVWatch(aBody, w);
+        Drop(j);
+        if (!ok) { iObs.ServiceError(req, EReqRelated, _L("Unreadable answer")); return; }
+        yt::Page pg;
+        yt::VWatchToPage(w, pg);
+        iLastWatch = w.id;
+        iLastLikeStatus = w.likeStatus;
+        iLastLikes = w.likes;
+        iObs.PageReady(req, EReqRelated, pg);
+        return; }
+    case EReqNext: {
+        // the queue for autoplay: the video first, then its related videos
+        yt::VWatch w;
+        const yt::Str vid = j->iA;
+        TBool ok = yt::ParseVWatch(aBody, w);
+        Drop(j);
+        if (!ok) { iObs.ServiceError(req, EReqNext, _L("Unreadable answer")); return; }
+        iLastWatch = vid;               // the video screen's like / dislike reads these
+        iLastLikeStatus = w.likeStatus;
+        iLastLikes = w.likes;
+        yt::Vec<yt::Item> items;
+        yt::Item first;
+        first.kind = yt::KVideo;
+        first.id = vid;
+        first.title = w.title;
+        first.artist = w.channel;
+        first.sub = w.channel;
+        first.thumb = yt::VideoThumb(vid);
+        items.push_back(first);
+        for (size_t i = 0; i < w.related.size(); i++)
+            if (yt::Playable(w.related[i])) items.push_back(yt::VToItem(w.related[i]));
+        iObs.QueueReady(req, items);
+        return; }
+    case EReqLyrics: {
+        yt::VWatch w;
+        TBool ok = yt::ParseVWatch(aBody, w);
+        Drop(j);
+        yt::Lyrics ly;
+        if (ok) yt::VWatchDescription(w, ly);
+        iObs.LyricsReady(req, ok && ly.lines.size() > 0, ly);
+        return; }
+    case EReqComments: {
         if (j->iStage == 0) {
-            yt::NextInfo ni;
-            if (!yt::ParseNextFull(aBody, ni) || ni.related.empty()) {
+            yt::VWatch w;
+            if (!yt::ParseVWatch(aBody, w) || w.commentsCont.empty()) {
                 Drop(j);
-                iObs.ServiceError(req, EReqRelated, _L("No related songs"));
+                iObs.ServiceError(req, EReqComments, _L("Comments are off for this video"));
                 return;
             }
-            j->iC = ni.related;
+            j->iC = w.commentsCont;
             j->iStage = 1;
             SendJob(j);
             return;
         }
+        yt::VComments c;
+        TBool ok = yt::ParseVComments(aBody, c);
+        Drop(j);
+        if (!ok) { iObs.ServiceError(req, EReqComments, _L("Unreadable answer")); return; }
         yt::Page pg;
-        TBool ok = yt::ParseBrowse(aBody, pg);
-        Drop(j);
-        if (!ok) { iObs.ServiceError(req, EReqRelated, _L("Unreadable answer")); return; }
-        iObs.PageReady(req, EReqRelated, pg);
-        return; }
-    case EReqNext: {
-        yt::Vec<yt::Item> items;
-        TBool ok = yt::ParseNext(aBody, items);
-        Drop(j);
-        if (!ok) { iObs.ServiceError(req, EReqNext, _L("Unreadable answer")); return; }
-        iObs.QueueReady(req, items);
-        return; }
-    case EReqLyrics: {
-        yt::Lyrics ly;
-        TBool ok = yt::ParseLyrics(aBody, ly) && ly.lines.size() > 0;
-        if (!ok && j->iStage == 0) { j->iStage = 1; SendJob(j); return; }
-        Drop(j);
-        iObs.LyricsReady(req, ok, ly);
+        pg.title = "Comments";
+        pg.sub = c.count;
+        yt::Shelf sh;
+        sh.list = true;
+        yt::VCommentsToItems(c, sh.items);
+        pg.shelves.push_back(sh);
+        iObs.PageReady(req, EReqComments, pg);
         return; }
     case EReqLibrary: {
-        yt::Vec<yt::Shelf> sh;
-        yt::Str cont;
+        yt::VFeed f;
         TLibraryKind k = (TLibraryKind)j->iN;
-        TBool ok = yt::ParseLibrary(aBody, sh, cont);
+        TBool ok = yt::ParseVFeed(aBody, f);
         Drop(j);
         if (!ok) { iObs.ServiceError(req, EReqLibrary, _L("Unreadable answer")); return; }
-        iObs.LibraryReady(req, k, sh, cont);
+        yt::Vec<yt::Shelf> sh;
+        yt::Shelf one;
+        yt::VFeedToShelf(f, "", one);
+        sh.push_back(one);
+        iObs.LibraryReady(req, k, sh, f.cont);
         return; }
     case EReqAccount: {
         yt::Account a;

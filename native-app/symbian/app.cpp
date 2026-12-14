@@ -15,7 +15,7 @@
 // CAknAppUiBase::EAknTouchCompatibleFlag of S60 5.0+ (not in the 3.2 SDK):
 // without it Symbian^3/Belle may run the app in touch compatibility mode.
 const TInt KAknTouchCompatibleFlag = 0x00800000;
-_LIT(KNoThumbsFlag, "E:\\Data\\RetroYTMN\\nothumbs.txt");   // debug: no thumbnails at all
+_LIT(KNoThumbsFlag, "E:\\Data\\RetroTube\\nothumbs.txt");   // debug: no thumbnails at all
 
 CApaDocument* CYtmApplication::CreateDocumentL() { return new (ELeave) CYtmDocument(*this); }
 TUid CYtmApplication::AppDllUid() const { return KUidRetroYtmN; }
@@ -26,8 +26,8 @@ void CYtmAppUi::ConstructL()
     BaseConstructL(EAknEnableSkin | EAppOrientationPortrait | KAknTouchCompatibleFlag);
     UiLogOpen();
     TBuf<16> ver;
-    ver.Copy(_L8(RYTMN_VERSION));
-    UiLog(_L("RetroYTM native %S start"), &ver);
+    ver.Copy(_L8(RT_VERSION));
+    UiLog(_L("RetroTube %S start"), &ver);
     UiLog(_L("boot: appui base constructed"));
     TRAPD(err, ConstructPartsL());
     if (err != KErrNone)

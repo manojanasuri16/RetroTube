@@ -1,5 +1,5 @@
-// RetroYTM native: app resources (caption, search query dialog)
-NAME RYTN
+// RetroTube: app resources (caption, search query dialog)
+NAME RTUB
 #include <eikon.rh>
 #include <eikon.rsg>
 #include <avkon.rh>
@@ -15,8 +15,8 @@ RESOURCE EIK_APP_INFO
 
 RESOURCE LOCALISABLE_APP_INFO r_rytmn_localisable_app_info
     {
-    short_caption = "RetroYTM";
-    caption_and_icon = CAPTION_AND_ICON_INFO { caption = "RetroYTM"; number_of_icons = 1; icon_file = "\\resource\\apps\\retroytmn_aif.mif"; };
+    short_caption = "RetroTube";
+    caption_and_icon = CAPTION_AND_ICON_INFO { caption = "RetroTube"; number_of_icons = 1; icon_file = "\\resource\\apps\\retrotube_aif.mif"; };
     }
 
 RESOURCE DIALOG r_rytmn_query

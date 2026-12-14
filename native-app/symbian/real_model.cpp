@@ -4,7 +4,7 @@
 #include <aknpopupheadingpane.h>
 #include <commdb.h>
 #include <e32math.h>
-#include <retroytmn.rsg>
+#include <retrotube.rsg>
 #include "real_model.h"
 #include "ui_page.h"
 #include "ui_thumbs.h"
@@ -21,18 +21,18 @@ enum TListKey
     {
     EKeyLiked = KListKeyLiked, EKeyHistory, EKeyLocal, EKeyDownloads, EKeyCached,
     EKeyYtPlaylists, EKeyYtAlbums, EKeyYtArtists, EKeyYtSongs,
-    EKeyLocalHub, EKeyLocalSel
+    EKeyLocalHub, EKeyLocalSel, EKeyYtHistory, EKeyVideos
     };
 // extra library rows (beside TUiLibKey)
-enum { ELibYtLiked = 20, ELibYtAlbums, ELibYtArtists, ELibYtSongs, ELibSignIn };
+enum { ELibYtLiked = 20, ELibYtAlbums, ELibYtArtists, ELibYtSongs, ELibSignIn, ELibYtHistory, ELibVideos };
 // settings rows (KSetBench / KSetExit come from ui_page.h)
 enum TSetKey
     {
     ESkSignIn = 1, ESkSignOut, ESkLb, ESkAutoplay, ESkSleep, ESkRomanize, ESkMusicDirs, ESkRescan,
-    ESkDlDir, ESkRetryDl, ESkClear, ESkAp, ESkFake, ESkAbout, ESkStartOn
+    ESkDlDir, ESkRetryDl, ESkClear, ESkAp, ESkFake, ESkAbout, ESkStartOn, ESkQuality
     };
 
-_LIT(KCookieHint, "Put cookie.txt in E:\\Data\\RetroYTM, then tap");
+_LIT(KCookieHint, "Put cookie.txt in E:\\Data\\RetroTube, then tap");
 
 static void ResetShelves(TAny* aPtr) { static_cast<RPointerArray<CUiShelf>*>(aPtr)->ResetAndDestroy(); }
 static void ResetItems(TAny* aPtr) { static_cast<RPointerArray<CUiItem>*>(aPtr)->ResetAndDestroy(); }
@@ -53,6 +53,7 @@ static TInt UiKind(yt::Kind aKind)
         case yt::KPlaylist: return EKindPlaylist;
         case yt::KArtist: return EKindArtist;
         case yt::KMood: return EKindMood;
+        case yt::KOther: return EKindText;     // comments (feeds drop KOther in core/vconv)
         default: return -1;
         }
     }
@@ -82,7 +83,7 @@ CRealModel::CRealModel(RFs& aFs) : iFs(aFs), iFg(ETrue), iChip(-1), iLastSec(-1)
 void CRealModel::ConstructL()
     {
     LogLine("boot: model service");
-    iSvc = CService::NewL(iFs, KDataDirDefault, *this, _L8(RYTMN_VERSION));
+    iSvc = CService::NewL(iFs, KDataDirDefault, *this, _L8(RT_VERSION));
     iSvc->SetThumbObserver(this);
     if (iSvc->HasLocal()) iSvc->Local().SetObserver(this);
     LogLine("boot: model player");
@@ -90,10 +91,22 @@ void CRealModel::ConstructL()
     LogLine("boot: model callbacks");
     iDefer = new (ELeave) CAsyncCallBack(TCallBack(DeferCb, this), CActive::EPriorityStandard);
     iThumbCb = new (ELeave) CAsyncCallBack(TCallBack(ThumbCb, this), CActive::EPriorityLow);
+    LogLine("boot: model video");
+    iDlObs.iModel = this;
+    iWatch = CVideoFetch::NewL(iSvc->Hub(), iSvc->Session(), iFs, *this);
+    iDl = CVideoFetch::NewL(iSvc->Hub(), iSvc->Session(), iFs, iDlObs);
     }
 
 CRealModel::~CRealModel()
     {
+    if (iPlayer) iPlayer->SetKeyTarget(NULL);
+    if (iVideo) iVideo->Hide();
+    delete iVideo;
+    delete iWatch;          // before the service: they cancel their requests on its hub
+    delete iDl;
+    delete iVideoItem;
+    iVideoNext.ResetAndDestroy();
+    iDlQueue.ResetAndDestroy();
     delete iLocalSel;
     if (iPlayer && iSvc) SaveResume();
     if (iPlayer) iPlayer->Stop();
@@ -350,6 +363,13 @@ const TDesC& CRealModel::FeedError(TInt aFeed)
 
 void CRealModel::LoadHome()
     {
+    if (!iSvc->SignedIn())
+        {
+        // YouTube gives a signed-out visitor an empty home feed: say what to do instead
+        SetFeedError(EFeedHome, _L("Search works without an account. For your home feed, put cookie.txt in "
+                                   "E:\\Data\\RetroTube and tap Library, then Sign in."), KNullDesC);
+        return;
+        }
     TPtrC8 chip(KNullDesC8);
     if (iChip >= 0 && iChip < iChipParams.Count()) chip.Set(*iChipParams[iChip]);
     iHomeCont = yt::Str();
@@ -386,7 +406,7 @@ void CRealModel::Request(TInt aFeed, const CUiItem* aItem, const TDesC& aQuery, 
         }
     case EFeedDetail:
         {
-        if (!aItem || aItem->iId->Length() == 0) return;
+        if (!aItem || aItem->iId->Length() == 0 || aItem->iKind == EKindText) return;
         if (iDetailId && *iDetailId == *aItem->iId && (iState[aFeed] == ELoadOk || iState[aFeed] == ELoadBusy))
             return;
         HBufC8* id = aItem->iId->Alloc();
@@ -395,7 +415,10 @@ void CRealModel::Request(TInt aFeed, const CUiItem* aItem, const TDesC& aQuery, 
         iDetailId = id;
         iDetailCont = yt::Str();
         if (iDetailMoreReq) { iSvc->Cancel(iDetailMoreReq); iDetailMoreReq = 0; }
-        Busy(EFeedDetail, iSvc->Browse(*aItem->iId, aItem->iParams ? *aItem->iParams : KNullDesC8()));
+        if (aItem->iId->Left(3) == KCommentsPrefix())
+            Busy(EFeedDetail, iSvc->Comments(aItem->iId->Mid(3)));     // "CM:<video id>": its comments
+        else
+            Busy(EFeedDetail, iSvc->Browse(*aItem->iId, aItem->iParams ? *aItem->iParams : KNullDesC8()));
         break;
         }
     case EFeedRelated:
@@ -620,6 +643,7 @@ void CRealModel::QueueReady(TInt aReq, const yt::Vec<yt::Item>& aItems)
     {
     if (aReq != iNextReq) return;
     iNextReq = 0;
+    if (iNextMode == ENextVideo) { TRAP_IGNORE(SetVideoNextL(aItems)); return; }
     RQItemArray q;
     for (size_t i = 0; i < aItems.size(); i++)
         {
@@ -702,9 +726,10 @@ void CRealModel::LibraryReady(TInt aReq, TLibraryKind aKind, const yt::Vec<yt::S
             if (it && items.Append(it) != KErrNone) delete it;
             }
     TInt key = aKind == ELibPlaylists ? EKeyYtPlaylists : aKind == ELibAlbums ? EKeyYtAlbums :
-               aKind == ELibArtists ? EKeyYtArtists : EKeyYtSongs;
-    const TDesC& title = aKind == ELibPlaylists ? _L("Your playlists") : aKind == ELibAlbums ? _L("Albums") :
-                         aKind == ELibArtists ? _L("Artists") : _L("Songs");
+               aKind == ELibArtists ? EKeyYtArtists : aKind == ELibHistoryYt ? EKeyYtHistory : EKeyYtSongs;
+    const TDesC& title = aKind == ELibPlaylists ? _L("Your playlists") : aKind == ELibAlbums ? _L("Watch later") :
+                         aKind == ELibArtists ? _L("Channels") : aKind == ELibHistoryYt ? _L("History") :
+                         _L("Liked videos");
     if (iHost) TRAP_IGNORE(iHost->HostListL(title, _L("Nothing here on your account yet."), items, key, EFalse));
     CleanupStack::PopAndDestroy();
     }
@@ -966,8 +991,10 @@ TInt CRealModel::Lyrics(const CUiLyrics*& aLyrics)
         delete iLyrics;
         iLyrics = NULL;
         aLyrics = NULL;
-        TInt secs = cur->iDurSecs ? cur->iDurSecs : iPlayer->DurationMs() / 1000;
-        iLyricsReq = iSvc->Lyrics(cur->iTitle, cur->iArtist, cur->iAlbum, secs);
+        // RetroTube: the text tab shows the video's description
+        TBuf8<24> vid;
+        vid.Copy(cur->iId);
+        iLyricsReq = iSvc->Description(vid);
         iLyricsState = iLyricsReq > 0 ? ELoadBusy : ELoadError;
         }
     return iLyricsState;
@@ -983,6 +1010,13 @@ TBool CRealModel::Liked(const CUiItem& aItem)
 // ------------------------------------------------------------------ play
 void CRealModel::PlayItemsL(const RPointerArray<CUiItem>& aItems, TInt aIndex, TBool aShuffle)
     {
+    // a YouTube video: watch it (the item menu has Listen for the audio player)
+    if (!aShuffle && aIndex >= 0 && aIndex < aItems.Count() && aItems[aIndex]->iKind == EKindVideo &&
+        !yt::IsLocalId(tc::Str8(*aItems[aIndex]->iId)))
+        {
+        PlayVideoL(aItems, aIndex);
+        return;
+        }
     TInt page = iHost ? iHost->HostPageType() : EPageList;
     TBool list = aItems.Count() > 1 && (page == EPageList || page == EPageDetail || aShuffle);
     if (!list)
@@ -1315,6 +1349,8 @@ void CRealModel::ToggleDownload(const CUiItem& aItem)
 
 void CRealModel::ItemMenuL(const CUiItem& aIt)
     {
+    if (aIt.iKind == EKindText) return;
+    if (aIt.iKind == EKindVideo) { VideoItemMenuL(aIt); return; }
     CDesCArrayFlat* o = new (ELeave) CDesCArrayFlat(8);
     CleanupStack::PushL(o);
     if (!aIt.IsTrack())
@@ -1499,7 +1535,7 @@ void CRealModel::AppMenuL()
     o->AppendL(_L("Clear the song cache"));
     o->AppendL(_L("About"));
     o->AppendL(_L("Exit"));
-    TInt i = Choose(_L("RetroYTM"), *o);
+    TInt i = Choose(_L("RetroTube"), *o);
     CleanupStack::PopAndDestroy(o);
     switch (i)
         {
@@ -1909,9 +1945,11 @@ void CRealModel::LibraryL(TInt aArg)
     case ELibYtAlbums: YtLibrary(ELibAlbums); break;
     case ELibYtArtists: YtLibrary(ELibArtists); break;
     case ELibYtSongs: YtLibrary(ELibSongs); break;
+    case ELibYtHistory: YtLibrary(ELibHistoryYt); break;
+    case ELibVideos: VideosListL(); break;
     case ELibYtLiked:
         {
-        CUiItem* it = CUiItem::NewL(EKindPlaylist, "VLLM", "Liked music", NULL, NULL, "Your likes on YouTube Music", NULL, 0);
+        CUiItem* it = CUiItem::NewL(EKindPlaylist, "VLLL", "Liked videos", NULL, NULL, "Your likes on YouTube", NULL, 0);
         CleanupStack::PushL(it);
         if (iHost) iHost->HostOpenL(EPageDetail, it);
         CleanupStack::PopAndDestroy(it);
@@ -1940,29 +1978,37 @@ TBool CRealModel::RowsL(TInt aPage, RPointerArray<CUiRow>& aRows)
     CSettings& st = iSvc->Settings();
     if (aPage == EPageLibrary)
         {
-        TITLE(_L("Your library"));
-        sub.Format(_L("%d songs"), iSvc->Library().Likes().Count());
-        ROW(ELibLiked, _L("Liked songs"), sub, EIcHeartOn);
-        ROW(ELibHistory, _L("History"), _L("Recently played"), EIcQueue);
-        LocalSub(sub);
-        ROW(ELibLocal, _L("On this phone"), sub, EIcNote);
-        sub.Format(_L("%d songs"), iPlayer->Downloads().Count());
-        ROW(ELibDownloads, _L("Downloads"), sub, EIcDl);
-        ROW(ELibCached, _L("Kept on the phone"), _L("Played songs, ready offline"), EIcNote);
-        TITLE(_L("YouTube Music account"));
+        TITLE(_L("YouTube account"));
         if (iSvc->SignedIn())
             {
-            ROW(ELibYtLiked, _L("Liked music"), _L("Your likes on the account"), EIcThumbUpOn);
+            ROW(ELibYtHistory, _L("History"), _L("What you watched"), EIcQueue);
+            ROW(ELibYtAlbums, _L("Watch later"), KNullDesC, EIcLibrary);
+            ROW(ELibYtSongs, _L("Liked videos"), _L("Your likes on YouTube"), EIcThumbUpOn);
             ROW(ELibMyPlaylists, _L("Your playlists"), KNullDesC, EIcQueue);
-            ROW(ELibYtAlbums, _L("Albums"), KNullDesC, EIcLibrary);
-            ROW(ELibYtArtists, _L("Artists"), KNullDesC, EIcPerson);
-            ROW(ELibYtSongs, _L("Songs"), _L("Liked videos and songs"), EIcNote);
+            ROW(ELibYtArtists, _L("Channels"), _L("Channels you subscribe to"), EIcPerson);
             ROW(ELibNewPlaylist, _L("New playlist"), KNullDesC, EIcPlus);
             }
         else
             ROW(ELibSignIn, _L("Sign in with a cookie"), KCookieHint, EIcPerson);
+        TITLE(_L("On this phone"));
+        {
+        TFileName dir;
+        CVideoFetch::YtDir(iFs, dir);
+        sub.Copy(_L("Saved in "));
+        sub.Append(dir);
+        }
+        ROW(ELibVideos, _L("Downloaded videos"), sub, EIcDl);
+        TITLE(_L("Sound only"));
+        sub.Format(_L("%d liked here"), iSvc->Library().Likes().Count());
+        ROW(ELibLiked, _L("Liked (sound only)"), sub, EIcHeartOn);
+        ROW(ELibHistory, _L("Listening history"), _L("Played as sound only"), EIcQueue);
+        sub.Format(_L("%d saved"), iPlayer->Downloads().Count());
+        ROW(ELibDownloads, _L("Saved sound"), sub, EIcDl);
+        ROW(ELibCached, _L("Kept on the phone"), _L("Played sound, ready offline"), EIcNote);
+        LocalSub(sub);
+        ROW(ELibLocal, _L("Music on this phone"), sub, EIcNote);
         TITLE(_L("App"));
-        ROW(ELibSettings, _L("Settings"), _L("Playback, music folders, account"), EIcGear);
+        ROW(ELibSettings, _L("Settings"), _L("Quality, playback, account"), EIcGear);
         return ETrue;
         }
     if (aPage != EPageSettings) return EFalse;
@@ -1986,7 +2032,9 @@ TBool CRealModel::RowsL(TInt aPage, RPointerArray<CUiRow>& aRows)
     else sub.Copy(_L("Off. Tap to paste your user token"));
     ROW(ESkLb, _L("ListenBrainz token"), sub, EIcQueue);
     TITLE(_L("Playback"));
-    ROW(ESkAutoplay, _L("Autoplay"), st.iAutoplay ? _L("On: related songs after the queue") : _L("Off"), EIcShuffle);
+    sub.Format(_L("%dp (tap to change)"), st.iVideoHeight);
+    ROW(ESkQuality, _L("Video quality"), sub, EIcNote);
+    ROW(ESkAutoplay, _L("Autoplay"), st.iAutoplay ? _L("On: the next video plays at the end") : _L("Off"), EIcShuffle);
     SleepSub(sub);
     if (sub.Length() == 0) sub.Copy(_L("Off"));
     ROW(ESkSleep, _L("Sleep timer"), sub, EIcNote);
@@ -2008,9 +2056,9 @@ TBool CRealModel::RowsL(TInt aPage, RPointerArray<CUiRow>& aRows)
     TITLE(_L("App"));
     ROW(ESkFake, _L("UI test mode"), _L("Made-up data + scroll test on the next start, once"), EIcGear);
     ROW(KSetBench, _L("Scroll test"), _L("60 rows, frame stats in the log"), EIcQueue);
-    sub.Copy(_L8("RetroYTM " RYTMN_VERSION));
+    sub.Copy(_L8("RetroTube " RT_VERSION));
     ROW(ESkAbout, _L("About"), sub, EIcLogo);
-    ROW(KSetExit, _L("Exit"), _L("Close RetroYTM (stops the music)"), EIcClose);
+    ROW(KSetExit, _L("Exit"), _L("Close RetroTube (stops playback)"), EIcClose);
 #undef TITLE
 #undef ROW
     return ETrue;
@@ -2235,6 +2283,7 @@ void CRealModel::SettingL(TInt aArg)
         break;
         }
     case ESkAutoplay: SetSetting(ESetAutoplay, !st.iAutoplay); break;
+    case ESkQuality: QualityMenuL(); if (iHost) iHost->HostRefresh(); break;
     case ESkSleep: SleepMenuL(); break;
     case ESkRomanize:
         SetSetting(ESetRomanize, !st.iRomanize);
@@ -2288,7 +2337,7 @@ void CRealModel::SettingL(TInt aArg)
     case ESkAbout:
         {
         TBuf<80> t;
-        t.Copy(_L8("RetroYTM " RYTMN_VERSION ": unofficial, sign-in optional"));
+        t.Copy(_L8("RetroTube " RT_VERSION ": unofficial YouTube client"));
         Toast(t);
         break;
         }
@@ -2408,6 +2457,7 @@ TInt CRealModel::NetPending()
 // but open connection keeps the Wi-Fi radio busy, and that makes Bluetooth music (earbuds) stutter.
 void CRealModel::NetIdleTick()
     {
+    VideoSleepTick();
     static TInt idle = 0;
     TBool playing = iPlayer && iPlayer->State() == EPlayPlaying;
     if (!playing || NetPending() > 0)

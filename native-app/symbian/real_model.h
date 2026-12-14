@@ -12,16 +12,32 @@
 #include "ui_model.h"
 #include "service.h"
 #include "player.h"
+#include "vfetch.h"
+#include "ui_video.h"
 
 class CUiThumbs;
 
 // flag file: present = the next start runs CUiFakeModel + the scroll test once (UI test mode)
-_LIT(KFakeUiFlag, "E:\\Data\\RetroYTMN\\fakeui.txt");
+_LIT(KFakeUiFlag, "E:\\Data\\RetroTube\\fakeui.txt");
+// a detail page whose item id is "CM:<video id>" shows that video's comments
+_LIT8(KCommentsPrefix, "CM:");
+
+class CRealModel;
+// the download job's observer (the watch job uses CRealModel itself)
+class TVideoDlObserver : public MVideoFetchObserver
+    {
+public:
+    TVideoDlObserver() : iModel(NULL) {}
+    void FetchProgress(TInt aStage, TInt aPermille);
+    void FetchDone(TInt aErr, const TDesC& aPath, const TDesC& aMsg);
+    CRealModel* iModel;
+    };
 
 class CRealModel : public CBase, public MUiModel, public MServiceObserver, public MPlayerObserver,
                    public MLocalScanObserver, public MThumbObserver, public MUiThumbSource,
-                   public IExportTagger
+                   public IExportTagger, public MVideoFetchObserver, public MVideoScreenObserver
     {
+    friend class TVideoDlObserver;
 public:
     static CRealModel* NewL(RFs& aFs);
     ~CRealModel();
@@ -104,6 +120,37 @@ private:
     // IExportTagger
     void FileName(const TDesC& aTitle, const TDesC& aArtist, const TDesC& aAlbum, TDes& aOut);
     HBufC8* Id3HeaderL(const TDesC& aTitle, const TDesC& aArtist, const TDesC& aAlbum);
+
+    // MVideoFetchObserver (watching)
+    void FetchProgress(TInt aStage, TInt aPermille);
+    void FetchDone(TInt aErr, const TDesC& aPath, const TDesC& aMsg);
+    // MVideoScreenObserver
+    void VideoBack();
+    void VideoEnded();
+    void VideoNext();
+    void VideoMenu();
+    void VideoError(TInt aErr);
+    void VideoStarted();
+    void VideoVolume(TInt aStep);
+    // video (real_model_video.cpp)
+    void PlayVideoL(const RPointerArray<CUiItem>& aItems, TInt aIndex);
+    void WatchL(const CUiItem& aItem, TInt aStartMs);
+    void LeaveVideo();
+    void VideoItemMenuL(const CUiItem& aItem);
+    void VideoMenuL();
+    void QualityMenuL();
+    void ListenL(const CUiItem& aItem);
+    void DownloadVideo(const CUiItem& aItem);
+    void DlProgress(TInt aStage, TInt aPermille);
+    void DlDone(TInt aErr, const TDesC& aPath, const TDesC& aMsg);
+    void StartNextDownload();
+    void OpenCommentsL(const CUiItem& aItem);
+    void RateVideo(const CUiItem& aItem, TInt aRating);
+    void SetVideoNextL(const yt::Vec<yt::Item>& aItems);
+    void VideoSleepTick();
+    TBool VideoSaved(const CUiItem& aItem);
+    void VideosListL();
+    void NoteDownloadL(const CUiItem& aItem);
 
     // glue
     CUiItem* ItemL(const yt::Item& aItem, const yt::Str* aThumb = NULL);
@@ -202,7 +249,7 @@ private:
     TBool iSleepAtEnd;
 
     // requests
-    enum { ENextRadio = 0, ENextAppend, ENextPlay };
+    enum { ENextRadio = 0, ENextAppend, ENextPlay, ENextVideo };
     TInt iNextReq, iNextMode;
     TBuf<24> iNextFor;
     TInt iLibReq;
@@ -215,6 +262,18 @@ private:
     HBufC8* iAddVid;                // song(s) waiting for the playlist chooser (ids joined with ',')
     TInt iAddCount;
     CAsyncCallBack* iDefer;
+
+    // video
+    CVideoFetch* iWatch;            // the video being watched (cache folder)
+    CVideoFetch* iDl;               // downloads, one at a time (F:\YT\)
+    TVideoDlObserver iDlObs;
+    CVideoScreen* iVideo;
+    CUiItem* iVideoItem;            // what the screen shows
+    RPointerArray<CUiItem> iVideoNext;   // up next (the list it came from, or its related videos)
+    RPointerArray<CUiItem> iDlQueue;     // downloads waiting
+    TInt iVideoResumeMs;            // position to start at once the file is ready
+    TBool iVideoWasPlayingAudio;
+    TBool iVideoNextList;           // iVideoNext is the rest of a list (else related videos)
 
     // thumbnails for the UI
     RPointerArray<HBufC8> iThumbQ;

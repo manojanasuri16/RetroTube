@@ -79,7 +79,7 @@ private:
     TBool iDisabled;
     };
 
-// Stub source until net is wired in: "stub:N" -> E:\retroytmn\thumbs\N.jpg,
+// Stub source until net is wired in: "stub:N" -> E:\retrotube\thumbs\N.jpg,
 // "file:<path>" -> <path>; missing files fail (placeholder stays).
 class CUiStubThumbSource : public CBase, public MUiThumbSource
     {

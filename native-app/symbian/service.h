@@ -21,10 +21,13 @@ enum TReqKind
 {
     EReqHome = 1, EReqHomeMore, EReqExplore, EReqSearch, EReqSearchMore, EReqSuggest, EReqBrowse,
     EReqRelated, EReqNext, EReqLyrics, EReqLibrary, EReqAccount, EReqRate, EReqPlaylistAdd,
-    EReqPlaylistCreate, EReqSession, EReqBrowseMore
+    EReqPlaylistCreate, EReqSession, EReqBrowseMore, EReqComments
 };
 
-enum TLibraryKind { ELibPlaylists = 0, ELibAlbums, ELibArtists, ELibSongs };
+// RetroTube: playlists (FEplaylist_aggregation), Watch later (VLWL), channels (FEchannels),
+// liked videos (VLLL), YouTube's own watch history (FEhistory). The music names stay so that
+// RetroYTM's model code keeps compiling.
+enum TLibraryKind { ELibPlaylists = 0, ELibAlbums, ELibArtists, ELibSongs, ELibHistoryYt };
 enum TRating { ERateLike = 0, ERateDislike, ERateNone };
 
 class MServiceObserver
@@ -78,18 +81,19 @@ public:
 
     // ---- requests
     TInt EnsureSession();                                          // -> SessionReady
-    TInt Home(const TDesC8& aChipParams = KNullDesC8);             // chip params from yt::Home.chips[i].params
+    TInt Home(const TDesC8& aChipParams = KNullDesC8);             // signed in: FEwhat_to_watch (chips ignored for now)             // chip params from yt::Home.chips[i].params
     TInt HomeMore(const yt::Str& aCont);
-    TInt Explore();
-    TInt Search(const TDesC& aQuery, const char* aFilter = "songs");  // songs videos albums artists playlists "" ; also stores it in recents
+    TInt Explore();                                                // RetroTube: the Subscriptions feed
+    TInt Search(const TDesC& aQuery, const char* aFilter = "");  // "" all, videos, channels (artists), playlists, today, week, short, long, new; stored in recents
     TInt SearchMore(const yt::Str& aCont);
     TInt Suggest(const TDesC& aText);
     TInt Browse(const TDesC8& aBrowseId, const TDesC8& aParams = KNullDesC8);   // album/artist/playlist/mood
     TInt BrowseMore(const yt::Str& aCont, TBool aNew);                       // playlist songs page 2.. (PageMoreReady)
     TInt Related(const TDesC8& aVideoId);                          // PageReady(EReqRelated)
     TInt Next(const TDesC8& aVideoId, const TDesC8& aPlaylistId = KNullDesC8);  // QueueReady: radio of a song, or a playlist's queue
-    TInt Lyrics(const TDesC& aTitle, const TDesC& aArtist, const TDesC& aAlbum, TInt aSecs);   // exact then search
-    TInt Library(TLibraryKind aKind);                              // needs sign-in; liked songs: Browse("VLLM")
+    TInt Description(const TDesC8& aVideoId);                      // LyricsReady: the video's description lines
+    TInt Comments(const TDesC8& aVideoId);                         // PageReady(EReqComments): first comments page
+    TInt Library(TLibraryKind aKind);                              // needs sign-in (see TLibraryKind)
     TInt Rate(const TDesC8& aVideoId, TRating aRating);            // account like/dislike/none (no-op -> ServiceError when signed out)
     TInt AddToPlaylist(const TDesC8& aPlaylistId, const TDesC8& aVideoId);
     TInt CreatePlaylist(const TDesC& aTitle, const TDesC8& aVideoId);
@@ -120,7 +124,7 @@ private:
         yt::Str iErr;
         TJob() : iReq(0), iKind(0), iStage(0), iLeft(0), iWaiting(ETrue), iN(0) {}
     };
-    CService(RFs& aFs, MServiceObserver& aObs) : iFs(aFs), iObs(aObs), iNextReq(1), iThumbObs(NULL), iErrCb(NULL) {}
+    CService(RFs& aFs, MServiceObserver& aObs) : iFs(aFs), iObs(aObs), iNextReq(1), iThumbObs(NULL), iErrCb(NULL), iLastLikeStatus(0) {}
     static TInt ErrCb(TAny* aPtr);
     void ConstructL(const TDesC& aDataDir, const TDesC8& aVersion);
     virtual void NetReply(TInt aTag, TInt aErr, TInt aHttp, const TDesC8& aBody);
@@ -157,5 +161,9 @@ private:
     RPointerArray<TJob> iJobs;
     yt::Account iAccount;
     CAsyncCallBack* iErrCb;
+public:
+    // what the last watch page (Related) said about the account's rating of that video
+    yt::Str iLastWatch, iLastLikes;
+    TInt iLastLikeStatus;
 };
 #endif

@@ -6,7 +6,7 @@
 #include <e32keys.h>
 #include <apgtask.h>
 #include <aknquerydialog.h>
-#include <retroytmn.rsg>
+#include <retrotube.rsg>
 #include "ui_view.h"
 #include "ui_page.h"
 #include "ui_player.h"
@@ -236,7 +236,7 @@ void CUiView::ShowBenchL()
         p->AdoptItemL(it);
         CleanupStack::Pop(it);
         }
-    p->SetSubL(_L("60 rows: fling it. Stats in E:\\retroytmn_log.txt"));
+    p->SetSubL(_L("60 rows: fling it. Stats in E:\\retrotube_log.txt"));
     CleanupStack::Pop(p);
     PushL(p);
     }
@@ -270,7 +270,7 @@ void CUiView::DoAction(const TUiAction& a)
         }
     case EActOpen:
         {
-        if (!a.iItem) break;
+        if (!a.iItem || a.iItem->iKind == EKindText) break;
         if (a.iItem->IsTrack())
             {
             TInt err = KErrNone;
@@ -415,7 +415,7 @@ void CUiView::HostOpenL(TInt aPageType, const CUiItem* aItem)
         {
         CleanupStack::PushL(p);
         TBuf<32> v;
-        v.Copy(_L8("RetroYTM " RYTMN_VERSION));
+        v.Copy(_L8("RetroTube " RT_VERSION));
         p->SetSubL(v);
         CleanupStack::Pop(p);
         }
@@ -570,7 +570,7 @@ void CUiView::RenderTop()
         if (!iStack.Count())
             {
             p.Icon(EIcLogo, x + U(13), hh / 2, U(26), KUiAcc);
-            _LIT(KName, "RetroYTM");
+            _LIT(KName, "RetroTube");
             p.Text(x + U(34), hh / 2 - U(11), KName, KUiFg, U(20), ETrue);
             }
         else

@@ -377,7 +377,7 @@ void CUiStubThumbSource::Deliver()
         _LIT8(KFile, "file:");
         if (u->Left(5) == KStub)
             {
-            _LIT(KDir, "E:\\retroytmn\\thumbs\\");
+            _LIT(KDir, "E:\\retrotube\\thumbs\\");
             path.Copy(KDir);
             TBuf<32> n;
             n.Copy(u->Mid(5).Left(24));
