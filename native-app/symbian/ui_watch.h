@@ -26,6 +26,8 @@ public:
     CFbsBitmap* PanelBitmap();
     void PanelPointer(TInt aType, const TPoint& aPt);
     CFbsBitmap* PanelPoster(TInt aW);
+    CUiFonts* PanelFonts();
+    TDisplayMode PanelMode();
     // MUiContent
     void PaintContent(TUiPainter& aP, TInt aY0, TInt aY1);
     void TileBegin(TBool aFetchThumbs);

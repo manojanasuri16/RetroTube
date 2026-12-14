@@ -1,6 +1,6 @@
 # RetroTube phone test list (Nokia 808, Belle)
 
-Version under test: see `RT_VERSION` in `symbian/app.hrh` (this list: 0.4.1).
+Version under test: see `RT_VERSION` in `symbian/app.hrh` (this list: 0.4.2).
 Every run writes `E:\retrotube_log.txt` from its first line. After a test, copy that file
 to the PC (or send its last 200 lines) together with the test number and what you saw.
 
@@ -68,11 +68,13 @@ Mark each line: OK / FAIL (what happened) / SKIP.
 3. Swipe the button row sideways. Expect: it scrolls (Like | Dislike, Download, Background
    play, Save, Quality, Sleep timer). Swipe the list up and down while the video plays:
    smooth, and the video keeps playing.
-4. Nothing covers the video in portrait (0.4.1): the controls are a row under it (back,
-   play, next, quality, time, full screen corners, three dots) with the red seek line and its
-   dot along the bottom edge of the video. Drag the line: it seeks. Double tap the left or
-   right side of the video: it jumps 10 s back or on. Messages like "Volume 5" show in the row
-   for about 3 s.
+4. Nothing covers the video in portrait. Under it (0.4.2, roomier): the red seek line with a
+   round handle, "1:23 / 4:56" under its left end and the quality under its right end; then a
+   row of buttons with space between them: close (down arrow) on the left, back 10 s, a big
+   white round play button and next in the middle, full screen corners and the three dots on
+   the right. Drag the line: it seeks. The back 10 s button and a double tap on the left or
+   right side of the video jump 10 s. Messages like "Volume 5" show in place of the time for
+   about 3 s. Note anything that still looks squeezed.
 5. Tap an Up next card. Expect: that video plays; the list below changes to its related videos.
    The three dots on a card open its menu (background play, download, add to playlist).
 6. Tap the channel row (not the button). Expect: the channel page opens.

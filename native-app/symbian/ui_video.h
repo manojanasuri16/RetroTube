@@ -1,13 +1,14 @@
 // ui_video: the video screen. A full-screen window-owning control above the main view,
 // with CVideoPlayerUtility (MMF, mediaclientvideo.lib) drawing into its window.
 // Laid out like the Android YouTube watch screen:
-//   portrait  (360x640): the video in the top 16:9 band with a thin red progress line under
-//                        it; under that the watch list (MVideoPanel: title, channel, buttons,
-//                        up next), painted by the UI into a bitmap that this control blits.
-//   landscape (640x360): the video fills the screen.
-// A tap on the video shows the controls for 4 s (they stay while paused): strips over the
-// top and bottom of the picture. The phone draws the video itself, so nothing can be painted
-// on top of it: the video is clipped to the band between the strips while they show.
+//   portrait  (360x640): the video in the top 16:9 band, never covered. Under it the controls
+//                        (the red seek line with the times, then close, back 10 s, play, next,
+//                        full screen and the menu), painted off screen with the UI's smooth
+//                        painter; under them the watch list (MVideoPanel: title, channel,
+//                        buttons, up next), painted by the UI into a bitmap that this control blits.
+//   landscape (640x360): the video fills the screen. A tap pauses and shows strips over the top
+//                        and bottom; the phone draws the video itself, so nothing can be painted
+//                        on it: the video is clipped to the band between the strips meanwhile.
 // A double tap on the left or right third jumps 10 s back or forward.
 // The model (CRealModel) owns the job: it fetches the MP4 (CVideoFetch), shows progress
 // here, then calls OpenL. Volume and media keys come from CPlayer's RemCon target
@@ -18,6 +19,10 @@
 #include <coecntrl.h>
 #include <videoplayer.h>
 #include "volkeys.h"
+
+class CUiFonts;
+class CUiCanvas;
+class TUiPainter;
 
 // the list under the video (CUiWatch); coordinates are the panel's own (0,0 = its top left)
 class MVideoPanelHost
@@ -36,6 +41,9 @@ public:
     virtual void PanelPointer(TInt aType, const TPoint& aPt) = 0;    // 0 down, 1 drag, 2 up
     // the video's 16:9 thumbnail at width aW when it is in memory (only looks: no fetch)
     virtual CFbsBitmap* PanelPoster(TInt aW) = 0;
+    // the UI's fonts and screen mode, so the controls are drawn like the rest of the app
+    virtual CUiFonts* PanelFonts() = 0;
+    virtual TDisplayMode PanelMode() = 0;
 };
 
 class MVideoScreenObserver
@@ -91,7 +99,7 @@ public:
     void MediaKey(TInt aCmd);
 private:
     enum TState { EIdle = 0, EFetching, EOpening, EReady, EPlaying, EPaused, EEnded, EFailed };
-    enum TButton { EBtnNone = -1, EBtnBack = 0, EBtnPlay, EBtnNext, EBtnRotate, EBtnMenu, EBtnCount };
+    enum TButton { EBtnNone = -1, EBtnBack = 0, EBtnPlay, EBtnNext, EBtnRotate, EBtnMenu, EBtnRew, EBtnCount };
     CVideoScreen(MVideoScreenObserver& aObs);
     void ConstructL();
     // CCoeControl
@@ -122,6 +130,9 @@ private:
     void DrawButton(CWindowGc& aGc, TInt aBtn) const;
     void DrawSeek(CWindowGc& aGc) const;
     void DrawTime(CWindowGc& aGc, TInt aX, TInt aY) const;
+    void EnsureCtl();                           // the portrait controls' bitmap for this size
+    void PaintCtl() const;                      // paints the portrait controls into iCtl
+    void PaintCtlButton(TUiPainter& aP, TInt aBtn, TInt aOy) const;
     static void Time(TInt aMs, TDes& aOut);
     TBool InVideo(const TPoint& aPt) const;
     void Tap(const TPoint& aPt);
@@ -167,5 +178,7 @@ private:
     TInt64 iLastTapT;                           // double tap: the first tap's time and side
     TInt iLastTapSide;
     MVideoPanel* iPanel;
+    CUiCanvas* iCtl;                            // portrait: the controls under the picture,
+                                                // painted with the app's smooth painter
 };
 #endif

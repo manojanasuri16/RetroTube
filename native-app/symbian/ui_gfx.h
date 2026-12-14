@@ -36,7 +36,8 @@ enum TUiIcon
     EIcGear, EIcPerson, EIcMore, EIcHomeO, EIcExploreO, EIcLibraryO, EIcHeart, EIcHeartOn,
     EIcQueue, EIcShuffle, EIcPlus, EIcMinus, EIcRepeat, EIcRepeat1, EIcThumbUp, EIcThumbUpOn,
     EIcThumbDown, EIcClose, EIcLogo, EIcVideo, EIcLibrary, EIcDl,
-    EIcHomeF, EIcSubs, EIcSubsF, EIcYou, EIcYouF     // Android tab icons, outline and filled (F)
+    EIcHomeF, EIcSubs, EIcSubsF, EIcYou, EIcYouF,    // Android tab icons, outline and filled (F)
+    EIcRewind, EIcFull, EIcFullExit                  // video controls: back 10 s, full screen in / out
     };
 
 class CUiCanvas;

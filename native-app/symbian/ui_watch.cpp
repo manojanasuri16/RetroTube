@@ -90,6 +90,16 @@ CFbsBitmap* CUiWatch::PanelPoster(TInt aW)
     return iView.Thumbs().Get(*iInfo->iItem->iThumb, CUiThumbs::Wide(aW), EFalse);
     }
 
+CUiFonts* CUiWatch::PanelFonts()
+    {
+    return &iView.Fonts();
+    }
+
+TDisplayMode CUiWatch::PanelMode()
+    {
+    return iView.Mode();
+    }
+
 // ------------------------------------------------------------------ the model's side
 void CUiWatch::SetInfo(const CUiWatchInfo* aInfo)
     {

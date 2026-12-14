@@ -565,6 +565,31 @@ void TUiPainter::IconRaw(TInt aIcon, TInt cx, TInt cy, TInt s, TUint32 aCol)
         IconLines(c, 2, cx, cy, h, aCol, Max(1, s / 9), 1);
         break;
         }
+    case EIcRewind:
+        {
+        // two triangles pointing left
+        static const TInt a[] = {-50, 0, 750, -650, 750, 650};
+        static const TInt b[] = {-850, 0, -50, -650, -50, 650};
+        IconPoly(a, 3, cx, cy, h, aCol, 1);
+        IconPoly(b, 3, cx, cy, h, aCol, 1);
+        break;
+        }
+    case EIcFull:
+    case EIcFullExit:
+        {
+        // four corners, pointing out (full screen) or in (leave it)
+        TInt w = Max(2, s / 10);
+        for (TInt sx = -1; sx <= 1; sx += 2)
+            for (TInt sy = -1; sy <= 1; sy += 2)
+                {
+                TInt ox = aIcon == EIcFull ? 800 : 250, ix = aIcon == EIcFull ? 350 : 800;
+                TInt in[] = {sx * ox, sy * ix, sx * ox, sy * ox, sx * ix, sy * ox};
+                if (aIcon == EIcFullExit)
+                    { in[0] = sx * ix; in[1] = sy * ox; in[2] = sx * ox; in[3] = sy * ox; in[4] = sx * ox; in[5] = sy * ix; }
+                IconLines(in, 3, cx, cy, h, aCol, w, 1);
+                }
+        break;
+        }
     default:
         break;
         }
