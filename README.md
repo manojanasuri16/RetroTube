@@ -4,7 +4,7 @@ A native YouTube client for the Nokia 808 PureView (Symbian Belle, 360x640 touch
 Avkon C++98 and built with the S60 3.2 SDK (CSL GCCE, gcce urel). No Python, no relay server,
 no PC needed at run time.
 
-Status: 0.4.0. 0.1.0 ran on the 808 (search and watching). 0.2.0 streams while it loads and
+Status: 0.4.1. 0.1.0 ran on the 808 (search and watching). 0.2.0 streams while it loads and
 seeks while playing. 0.3.0 looks like the Android YouTube app: a new icon, big 16:9 video cards
 with the channel picture on Home, Subscriptions, search and channels, 16:9 rows in playlists and
 the library, round channel pictures, and the Home / Subscriptions / You tabs. 0.4.0 does the same
@@ -12,8 +12,11 @@ for the watch screen: the video on top with thin auto-hiding controls and a red 
 the title, views and age (a tap shows the description), the channel row with Subscribe, a row
 of round buttons (like / dislike, download, background play, save, quality, sleep timer), the
 comments box and Up next with the autoplay switch. Its icon file has a new name so the phone
-shows the new icon instead of a cached one.
-0.2.0 and 0.3.0 ran on the phone; 0.4.0 has not yet. The phone test list is `native-app/TEST.md`.
+shows the new icon instead of a cached one. 0.4.1 draws smooth (anti-aliased) circles, rounded
+corners and icons, takes video thumbnails from the 480 x 360 picture and scales them smoothly,
+and keeps the controls off the video: in portrait they are a row under it, in full screen they
+show only while paused (a tap pauses or plays).
+0.2.0, 0.3.0 and 0.4.0 ran on the phone; 0.4.1 has not yet. The phone test list is `native-app/TEST.md`.
 
 - `native-app/core/` portable C++98: JSON, InnerTube requests and parsers (`ytv`), the
   fragmented-MP4 H.264 + AAC joiner (`mp4`), plus RetroYTM's `ytm`, `hls`, `id3`, `translit`.
@@ -58,7 +61,7 @@ plays in sync and seeks in the phone's own Videos app. Everything below still ne
 - Memory with many large 16:9 thumbnails (about 250 KB each; at most 12 large ones are kept,
   older ones are decoded again from the cached file).
 
-Known gaps in 0.4.0: Home has no topic chips, the You tab has no history row, Share and Clip
+Known gaps in 0.4.1: Home has no topic chips, the You tab has no history row, Share and Clip
 are not on the watch screen, comments
 show without replies, a streamed video is not kept in the cache (only Download video keeps it),
 browse requests have no field mask yet.

@@ -250,7 +250,9 @@ void CUiThumbs::StartDecodeL(TInt aIdx)
     // the biggest reduction that still covers every wanted size (square: the short
     // side; 16:9: the width and the height of the crop)
     TInt red = 0;
-    while (red < 3 && (orig.iWidth >> (red + 1)) >= needW && (orig.iHeight >> (red + 1)) >= needH)
+    // (a 4:3 video thumb: only the 16:9 frame between its black bars counts)
+    TInt useH = orig.iWidth * 3 == orig.iHeight * 4 ? orig.iWidth * 9 / 16 : orig.iHeight;
+    while (red < 3 && (orig.iWidth >> (red + 1)) >= needW && (useH >> (red + 1)) >= needH)
         red++;
     TSize sz;
     if (iDecoder->ReducedSize(orig, red, sz) != KErrNone)
@@ -258,7 +260,8 @@ void CUiThumbs::StartDecodeL(TInt aIdx)
     delete iDecoded;
     iDecoded = NULL;
     iDecoded = new (ELeave) CFbsBitmap;
-    User::LeaveIfError(iDecoded->Create(sz, iMode));
+    // full colour, so the smooth scaling below starts from every bit of the picture
+    User::LeaveIfError(iDecoded->Create(sz, EColor16MU));
     iDecoder->Convert(&iStatus, *iDecoded);
     SetActive();
     }
@@ -294,17 +297,103 @@ void CUiThumbs::RunL()
     Kick();
     }
 
+// Smooth scaling of aRect of aSrc to aTo, as a new EColor16MU bitmap. CFbsBitGc::DrawBitmap
+// picks the nearest pixel, which leaves jagged, blocky pictures; this averages 2 x 2 blocks
+// while the picture is at least twice the wanted size, then blends the four nearest pixels.
+static CFbsBitmap* ScaleSmoothL(CFbsBitmap* aSrc, const TRect& aRect, const TSize& aTo)
+    {
+    TInt w = aRect.Width(), h = aRect.Height();
+    const TInt tw = aTo.iWidth, th = aTo.iHeight;
+    if (w < 1 || h < 1 || tw < 1 || th < 1) User::Leave(KErrArgument);
+    TUint32* a = (TUint32*)User::AllocLC(w * h * 4);
+    for (TInt y = 0; y < h; y++)
+        {
+        TPtr8 row((TUint8*)(a + y * w), 0, w * 4);
+        aSrc->GetScanLine(row, TPoint(aRect.iTl.iX, aRect.iTl.iY + y), w, EColor16MU);
+        }
+    while (w >= 2 * tw && h >= 2 * th)
+        {
+        // in place: each output pixel lies at or before the inputs still to be read
+        TInt nw = w / 2, nh = h / 2;
+        for (TInt y = 0; y < nh; y++)
+            {
+            const TUint32* r0 = a + 2 * y * w;
+            const TUint32* r1 = r0 + w;
+            TUint32* o = a + y * nw;
+            for (TInt x = 0; x < nw; x++)
+                {
+                TUint32 p = r0[2 * x], q = r0[2 * x + 1], r = r1[2 * x], t = r1[2 * x + 1];
+                TUint32 rb = ((p & 0xFF00FF) + (q & 0xFF00FF) + (r & 0xFF00FF) + (t & 0xFF00FF) + 0x020002) >> 2;
+                TUint32 g = ((p & 0xFF00) + (q & 0xFF00) + (r & 0xFF00) + (t & 0xFF00) + 0x200) >> 2;
+                o[x] = (rb & 0xFF00FF) | (g & 0xFF00);
+                }
+            }
+        w = nw;
+        h = nh;
+        }
+    CFbsBitmap* out = new (ELeave) CFbsBitmap;
+    CleanupStack::PushL(out);
+    User::LeaveIfError(out->Create(aTo, EColor16MU));
+    TUint32* d = (TUint32*)User::AllocLC(tw * 4);
+    TPtr8 drow((TUint8*)d, tw * 4, tw * 4);
+    const TInt64 sx = ((TInt64)w << 16) / tw;      // source pixels per target pixel, 16.16
+    const TInt64 sy = ((TInt64)h << 16) / th;
+    for (TInt y = 0; y < th; y++)
+        {
+        TInt64 fy64 = ((2 * y + 1) * sy) / 2 - 32768;
+        TInt fy = fy64 < 0 ? 0 : (TInt)fy64;
+        TInt y0 = fy >> 16, wy = (fy >> 8) & 255;
+        if (y0 >= h - 1) { y0 = h - 1; wy = 0; }
+        const TUint32* r0 = a + y0 * w;
+        const TUint32* r1 = wy ? r0 + w : r0;
+        for (TInt x = 0; x < tw; x++)
+            {
+            TInt64 fx64 = ((2 * x + 1) * sx) / 2 - 32768;
+            TInt fx = fx64 < 0 ? 0 : (TInt)fx64;
+            TInt x0 = fx >> 16, wx = (fx >> 8) & 255;
+            if (x0 >= w - 1) { x0 = w - 1; wx = 0; }
+            TInt x1 = wx ? x0 + 1 : x0;
+            TUint32 c = 0;
+            for (TInt sh = 0; sh <= 16; sh += 8)
+                {
+                TInt p = (r0[x0] >> sh) & 255, q = (r0[x1] >> sh) & 255;
+                TInt r = (r1[x0] >> sh) & 255, t = (r1[x1] >> sh) & 255;
+                TInt top = p * 256 + (q - p) * wx;
+                TInt bot = r * 256 + (t - r) * wx;
+                TInt v = (top * 256 + (bot - top) * wy + 32768) >> 16;
+                if (v < 0) v = 0;
+                if (v > 255) v = 255;
+                c |= (TUint32)v << sh;
+                }
+            d[x] = c;
+            }
+        out->SetScanLine(drow, y);
+        }
+    CleanupStack::PopAndDestroy(d);
+    CleanupStack::Pop(out);
+    CleanupStack::PopAndDestroy(a);
+    return out;
+    }
+
 void CUiThumbs::FinishL()
     {
     TInt i = Find(*iDecUrl);
     TThumbEntry& e = iEntries[i];
     TSize ds = iDecoded->SizeInPixels();
-    // centre square of the decoded picture (video thumbs are 16:9), or its centre 16:9
-    TInt side = Min(ds.iWidth, ds.iHeight);
-    TRect sqSrc(TPoint((ds.iWidth - side) / 2, (ds.iHeight - side) / 2), TSize(side, side));
-    TInt cw = ds.iWidth, ch = ds.iWidth * 9 / 16;
-    if (ch > ds.iHeight) { ch = ds.iHeight; cw = ds.iHeight * 16 / 9; }
-    TRect wideSrc(TPoint((ds.iWidth - cw) / 2, (ds.iHeight - ch) / 2), TSize(cw, ch));
+    // the picture: video thumbs at 4:3 (480 x 360) carry a 16:9 frame between black bars
+    TRect cont(TPoint(0, 0), ds);
+    if (ds.iWidth * 3 == ds.iHeight * 4)
+        {
+        TInt vh = ds.iWidth * 9 / 16;
+        cont = TRect(TPoint(0, (ds.iHeight - vh) / 2), TSize(ds.iWidth, vh));
+        }
+    TSize cs = cont.Size();
+    // centre square of the picture, or its centre 16:9
+    TInt side = Min(cs.iWidth, cs.iHeight);
+    TRect sqSrc(cont.iTl + TPoint((cs.iWidth - side) / 2, (cs.iHeight - side) / 2), TSize(side, side));
+    TInt cw = cs.iWidth, ch = cs.iWidth * 9 / 16;
+    if (ch > cs.iHeight) { ch = cs.iHeight; cw = cs.iHeight * 16 / 9; }
+    TRect wideSrc(cont.iTl + TPoint((cs.iWidth - cw) / 2, (cs.iHeight - ch) / 2), TSize(cw, ch));
     TInt smallest = -1;
     TBool anyWide = EFalse;
     for (TInt w = 0; w < e.iNWant; w++)
@@ -329,7 +418,13 @@ void CUiThumbs::FinishL()
         if (src.Size() == ts)
             gc->BitBlt(TPoint(0, 0), iDecoded, src);
         else
-            gc->DrawBitmap(TRect(TPoint(0, 0), ts), iDecoded, src);
+            {
+            CFbsBitmap* sm = NULL;
+            TRAPD(err, sm = ScaleSmoothL(iDecoded, src, ts));
+            if (err == KErrNone && sm) gc->BitBlt(TPoint(0, 0), sm);
+            else gc->DrawBitmap(TRect(TPoint(0, 0), ts), iDecoded, src);
+            delete sm;
+            }
         delete gc;
         CleanupStack::PopAndDestroy(dev);
         CleanupStack::Pop(bmp);

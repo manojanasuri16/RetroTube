@@ -1,6 +1,6 @@
 # RetroTube phone test list (Nokia 808, Belle)
 
-Version under test: see `RT_VERSION` in `symbian/app.hrh` (this list: 0.4.0).
+Version under test: see `RT_VERSION` in `symbian/app.hrh` (this list: 0.4.1).
 Every run writes `E:\retrotube_log.txt` from its first line. After a test, copy that file
 to the PC (or send its last 200 lines) together with the test number and what you saw.
 
@@ -46,9 +46,9 @@ Mark each line: OK / FAIL (what happened) / SKIP.
    start. Expect: it plays from there.
 4. Play/pause button; the middle (select) key also toggles.
 5. Volume keys change the volume while the video plays (the screen shows "Volume N").
-6. Rotate button: the app turns to landscape, the video fills the screen. Tap: the
-   bars show; they hide after about 4 s; the video is never drawn over the bars.
-   Rotate back: portrait again, the main view is fine afterwards.
+6. Rotate button: the app turns to landscape, the video fills the screen with no bars on
+   it. Tap: it pauses and the bars show over the still picture. Tap again: it plays on, full
+   screen, with no bars. Rotate back: portrait again, the main view is fine afterwards.
 7. Next button: the next video starts (from the list, or a related video).
 8. Let a video end. Expect: the next one starts by itself (Settings: Autoplay on).
 9. Back button: the screen closes, you are where you were; sound that was playing in the
@@ -68,17 +68,28 @@ Mark each line: OK / FAIL (what happened) / SKIP.
 3. Swipe the button row sideways. Expect: it scrolls (Like | Dislike, Download, Background
    play, Save, Quality, Sleep timer). Swipe the list up and down while the video plays:
    smooth, and the video keeps playing.
-4. Tap the video. Expect: thin bars at the top (down arrow, three dots) and bottom (play,
-   next, time, full screen corners) and a red line along the bottom with a dot; they hide
-   after about 4 s while playing. Double tap the left or right side: it jumps 10 s back or on.
+4. Nothing covers the video in portrait (0.4.1): the controls are a row under it (back,
+   play, next, quality, time, full screen corners, three dots) with the red seek line and its
+   dot along the bottom edge of the video. Drag the line: it seeks. Double tap the left or
+   right side of the video: it jumps 10 s back or on. Messages like "Volume 5" show in the row
+   for about 3 s.
 5. Tap an Up next card. Expect: that video plays; the list below changes to its related videos.
    The three dots on a card open its menu (background play, download, add to playlist).
 6. Tap the channel row (not the button). Expect: the channel page opens.
 7. Autoplay switch: turn it off and let a video end. Expect: the next one does not start.
 8. Download, Background play, Quality, Sleep timer, Comments buttons: each does what the old
    menu did (the three dots at the top still have the menu).
-9. Landscape (full screen corners): thin top bar with the title, a seek line above the bottom
-   buttons; Back returns to portrait.
+9. Landscape (full screen corners): only the picture while it plays. Tap: it pauses and a
+   top bar with the title and a seek line above the bottom buttons show; Back returns to
+   portrait.
+
+## 2c. Smooth drawing (0.4.1)
+1. Round buttons, the Subscribe pill, channel pictures and the tab icons: the curved and
+   slanted edges are smooth, not stair-stepped.
+2. Video thumbnails on Home, Explore and Up next: sharp and smooth, not blocky (they now come
+   from a bigger picture and are scaled smoothly).
+3. Rounded corners of the thumbnails: smooth.
+4. Scrolling Home while thumbnails load: note any stutter compared with 0.4.0.
 
 ## 3. Video menu (the three dots)
 1. Quality: pick 480p. Expect: it downloads again at 480p and resumes near the same spot;

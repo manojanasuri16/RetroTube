@@ -29,7 +29,7 @@ struct VItem {
     Str channelId;   // UC... or ""
     Str meta;        // "543K views · 3 years ago" / "1.2M subscribers" ...
     Str badge;       // "15:08", "11 videos", "LIVE" or ""
-    Str thumb;       // JPEG URL (video: i.ytimg.com/vi/<id>/mqdefault.jpg)
+    Str thumb;       // JPEG URL (video: i.ytimg.com/vi/<id>/hqdefault.jpg, 480x360 4:3)
     Str avatar;      // channel picture URL (yt3.ggpht.com ...) or ""
     bool live;
     bool upcoming;   // a premiere or stream that has not started (not playable yet)
@@ -139,7 +139,7 @@ void Qualities(const VPlayer& p, Vec<int>& heights);
 
 // ---- helpers (exposed for tests)
 Str VText(const Json& t);   // simpleText / runs / content / plain string -> UTF-8
-Str VideoThumb(const Str& videoId);   // https://i.ytimg.com/vi/<id>/mqdefault.jpg
+Str VideoThumb(const Str& videoId);   // https://i.ytimg.com/vi/<id>/hqdefault.jpg
 
 } // namespace yt
 #endif

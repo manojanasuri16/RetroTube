@@ -133,7 +133,10 @@ private:
     TState iState;
     TBool iShown;
     TBool iLandscape;
-    TBool iBars;                                // landscape: bars shown
+    TBool iBars;                                // the controls show (portrait: always, under the
+                                                // picture; full screen: only while paused)
+    TBool iTapPaused;                           // full screen: the last tap paused to show them
+    TInt iMsgTicks;                             // ticks before a short message goes
     TInt iBarsTicks;                            // ticks left before they hide
     TFileName iPath;
     TInt iStartMs;
@@ -150,7 +153,8 @@ private:
     // layout
     TRect iVideoArea;                           // where the video may go
     TRect iVideoRect;                           // fitted, aspect kept
-    TRect iTopBar, iBottomBar;                  // the control strips (over the video)
+    TRect iTopBar, iBottomBar;                  // portrait: the row under the picture (bottom);
+                                                // full screen: the strips over the paused picture
     TRect iPanelRect;                           // portrait: the list under the video
     TInt iSeekY, iSeekX0, iSeekX1;              // the progress line
     TRect iSeek;                                // the seek bar's touch box

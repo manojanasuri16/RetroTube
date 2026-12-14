@@ -74,7 +74,7 @@ Str VText(const Json& t) {
     return "";
 }
 
-Str VideoThumb(const Str& id) { return "https://i.ytimg.com/vi/" + id + "/mqdefault.jpg"; }
+Str VideoThumb(const Str& id) { return "https://i.ytimg.com/vi/" + id + "/hqdefault.jpg"; }
 
 // First node under key `key` anywhere below n (depth first), or 0.
 static const Json* FindKey(const Json& n, const char* key, int depth = 0) {

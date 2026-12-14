@@ -1,5 +1,5 @@
 #ifndef RETROTUBE_HRH
 #define RETROTUBE_HRH
 // Bump on every change that reaches a build (build.sh and pack_sis.sh read it).
-#define RT_VERSION "0.4.0"
+#define RT_VERSION "0.4.1"
 #endif

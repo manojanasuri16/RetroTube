@@ -31,7 +31,7 @@ static void TestText() {
     CHECK_EQ(VText(j.get("c")), "vm");
     CHECK_EQ(VText(j.get("d")), "plain");
     CHECK_EQ(VText(j.get("none")), "");
-    CHECK_EQ(VideoThumb("abc"), "https://i.ytimg.com/vi/abc/mqdefault.jpg");
+    CHECK_EQ(VideoThumb("abc"), "https://i.ytimg.com/vi/abc/hqdefault.jpg");
 }
 
 static void TestRequests() {
@@ -121,7 +121,7 @@ static void TestSearch() {
     CHECK_EQ(a.badge, "15:08");
     CHECK(a.durSecs == 908);
     CHECK_EQ(a.meta, "543K views \xC2\xB7 3 years ago");
-    CHECK_EQ(a.thumb, "https://i.ytimg.com/vi/AUJFAx9rsVc/mqdefault.jpg");
+    CHECK_EQ(a.thumb, "https://i.ytimg.com/vi/AUJFAx9rsVc/hqdefault.jpg");
     CHECK(!a.live);
     CHECK(Has(a.avatar, "https://yt3.ggpht.com/"));
     size_t nAv = 0;

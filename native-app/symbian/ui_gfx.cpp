@@ -76,7 +76,7 @@ CFont* CUiFonts::Font(TInt aPx, TBool aBold)
 
 // ------------------------------------------------------------------ painter
 TUiPainter::TUiPainter(CFbsBitGc& aGc, CUiFonts& aFonts, TInt aW)
-    : iGc(aGc), iFonts(aFonts), iW(aW)
+    : iGc(aGc), iFonts(aFonts), iW(aW), iRaw(EFalse)
     {
     }
 
@@ -94,6 +94,7 @@ void TUiPainter::RRect(TInt x1, TInt y1, TInt x2, TInt y2, TInt r, TUint32 aCol)
     TInt m = Min((x2 - x1) / 2, (y2 - y1) / 2);
     if (r > m) r = m;
     if (r < 2) { Rect(x1, y1, x2, y2, aCol); return; }
+    if (!iRaw) { iFonts.Shapes().RRect(iGc, x1, y1, x2, y2, r, aCol); return; }
     iGc.SetPenStyle(CGraphicsContext::ESolidPen);
     iGc.SetPenSize(TSize(1, 1));
     iGc.SetPenColor(UiRgb(aCol));
@@ -114,6 +115,13 @@ void TUiPainter::Frame(TInt x1, TInt y1, TInt x2, TInt y2, TUint32 aCol)
 void TUiPainter::Circle(TInt cx, TInt cy, TInt r, TUint32 aCol)
     {
     if (r < 1) r = 1;
+    if (!iRaw)
+        {
+        CUiShapes& sh = iFonts.Shapes();
+        TInt d = 2 * r + 1;
+        CFbsBitmap* m = sh.Disc(d);
+        if (m) { sh.Fill(iGc, TPoint(cx - r, cy - r), m, TRect(0, 0, d, d), aCol); return; }
+        }
     iGc.SetPenStyle(CGraphicsContext::ESolidPen);
     iGc.SetPenSize(TSize(1, 1));
     iGc.SetPenColor(UiRgb(aCol));
@@ -124,6 +132,15 @@ void TUiPainter::Circle(TInt cx, TInt cy, TInt r, TUint32 aCol)
 
 void TUiPainter::Ring(TInt cx, TInt cy, TInt r, TUint32 aCol, TInt aW)
     {
+    if (!iRaw && aW >= 1)
+        {
+        // the pen straddles the circle through the pixel centres at radius r
+        CUiShapes& sh = iFonts.Shapes();
+        TInt d = 2 * r + 1 + aW;
+        if (!(d & 1)) d--;
+        CFbsBitmap* m = sh.Disc(d, aW);
+        if (m) { sh.Fill(iGc, TPoint(cx - (d - 1) / 2, cy - (d - 1) / 2), m, TRect(0, 0, d, d), aCol); return; }
+        }
     iGc.SetPenStyle(CGraphicsContext::ESolidPen);
     iGc.SetPenSize(TSize(aW, aW));
     iGc.SetPenColor(UiRgb(aCol));
@@ -260,8 +277,32 @@ void TUiPainter::IconRect(TInt x1, TInt y1, TInt x2, TInt y2, TInt cx, TInt cy, 
     Rect(cx + x1 * h / 1000, cy + y1 * h / 1000, cx + x2 * h / 1000, cy + y2 * h / 1000, aCol);
     }
 
+// the logo's white play mark alone (drawn smooth over the red shape)
+const TInt KIcLogoMark = 1000;
+
 void TUiPainter::Icon(TInt aIcon, TInt cx, TInt cy, TInt s, TUint32 aCol)
     {
+    if (iRaw || s < 6 || aIcon == EIcNone) { IconRaw(aIcon, cx, cy, s, aCol); return; }
+    CUiShapes& sh = iFonts.Shapes();
+    TInt mark = aIcon;
+    TUint32 col = aCol;
+    if (aIcon == EIcLogo)
+        {
+        TInt h = s / 2;
+        RRect(cx - h * 14 / 10, cy - h, cx + h * 14 / 10, cy + h, h * 45 / 100, KUiRed);
+        mark = KIcLogoMark;
+        col = 0xFFFFFF;
+        }
+    CFbsBitmap* m = sh.IconMask(mark, s, iFonts);
+    if (!m) { IconRaw(aIcon, cx, cy, s, aCol); return; }
+    TInt b = CUiShapes::Box(s);
+    sh.Fill(iGc, TPoint(cx - b / 2, cy - b / 2), m, TRect(0, 0, b, b), col);
+    }
+
+void TUiPainter::IconRaw(TInt aIcon, TInt cx, TInt cy, TInt s, TUint32 aCol)
+    {
+    // the parts in the dark colour are holes in a smooth mask (the background shows)
+    const TUint32 KDark = iRaw ? 0 : 0x0F0F0F;
     TInt h = s / 2;
     if (h < 1) h = 1;
     TInt w9 = Max(2, s / 9), w10 = Max(2, s / 10), w11 = Max(2, s / 11), w12 = Max(2, s / 12);
@@ -461,6 +502,12 @@ void TUiPainter::Icon(TInt aIcon, TInt cx, TInt cy, TInt s, TUint32 aCol)
         IconPoly(p, 3, cx, cy, h, 0xFFFFFF, 1);
         break;
         }
+    case KIcLogoMark:
+        {
+        static const TInt p[] = {-380, -480, 520, 0, -380, 480};
+        IconPoly(p, 3, cx, cy, h, aCol, 1);
+        break;
+        }
     case EIcHomeF:
         {
         static const TInt a[] = {-800, -50, 0, -850, 800, -50, 800, 850, 250, 850, 250, 300,
@@ -479,7 +526,7 @@ void TUiPainter::Icon(TInt aIcon, TInt cx, TInt cy, TInt s, TUint32 aCol)
         if (aIcon == EIcSubsF)
             {
             IconRect(-900, -350, 900, 851, cx, cy, h, aCol);
-            IconPoly(pl, 3, cx, cy, h, 0x0F0F0F, 1);
+            IconPoly(pl, 3, cx, cy, h, KDark, 1);
             }
         else
             {
@@ -494,7 +541,7 @@ void TUiPainter::Icon(TInt aIcon, TInt cx, TInt cy, TInt s, TUint32 aCol)
         // a person in a circle (the account picture)
         if (aIcon == EIcYouF) Circle(cx, cy, h * 9 / 10, aCol);
         else Ring(cx, cy, h * 9 / 10, aCol, w11);
-        TUint32 c = aIcon == EIcYouF ? 0x0F0F0F : aCol;
+        TUint32 c = aIcon == EIcYouF ? KDark : aCol;
         Circle(cx, cy - h * 22 / 100, h * 27 / 100, c);
         RRect(cx - h * 50 / 100, cy + h * 15 / 100, cx + h * 50 / 100, cy + h * 58 / 100, h * 22 / 100, c);
         break;
@@ -521,6 +568,199 @@ void TUiPainter::Icon(TInt aIcon, TInt cx, TInt cy, TInt s, TUint32 aCol)
     default:
         break;
         }
+    }
+
+// ------------------------------------------------------------------ smooth shapes
+CUiShapes::~CUiShapes()
+    {
+    for (TInt i = 0; i < iCache.Count(); i++) delete iCache[i].iMask;
+    iCache.Close();
+    delete iInk;
+    }
+
+CFbsBitmap* CUiShapes::Find(TInt aKind, TInt aA, TInt aB)
+    {
+    for (TInt i = 0; i < iCache.Count(); i++)
+        {
+        TEntry& e = iCache[i];
+        if (e.iKind == aKind && e.iA == aA && e.iB == aB) { e.iUse = ++iClock; return e.iMask; }
+        }
+    return NULL;
+    }
+
+CFbsBitmap* CUiShapes::Keep(TInt aKind, TInt aA, TInt aB, CFbsBitmap* aMask)
+    {
+    if (iCache.Count() >= KMaxEntries)
+        {
+        TInt old = 0;
+        for (TInt i = 1; i < iCache.Count(); i++)
+            if (iCache[i].iUse < iCache[old].iUse) old = i;
+        delete iCache[old].iMask;
+        iCache.Remove(old);
+        }
+    TEntry e;
+    e.iKind = aKind; e.iA = aA; e.iB = aB; e.iMask = aMask; e.iUse = ++iClock;
+    if (iCache.Append(e) != KErrNone) { delete aMask; return NULL; }
+    return aMask;
+    }
+
+CFbsBitmap* CUiShapes::Disc(TInt aD, TInt aRingW)
+    {
+    if (aD < 1 || aD > 1024) return NULL;
+    CFbsBitmap* m = Find(0, aD, aRingW);
+    if (m) return m;
+    TRAPD(err, m = MakeDiscL(aD, aRingW));
+    if (err != KErrNone) return NULL;
+    return Keep(0, aD, aRingW, m);
+    }
+
+CFbsBitmap* CUiShapes::IconMask(TInt aIcon, TInt aS, CUiFonts& aFonts)
+    {
+    if (aS < 1 || aS > 160) return NULL;
+    CFbsBitmap* m = Find(1, aIcon, aS);
+    if (m) return m;
+    TRAPD(err, m = MakeIconL(aIcon, aS, aFonts));
+    if (err != KErrNone) return NULL;
+    return Keep(1, aIcon, aS, m);
+    }
+
+CFbsBitmap* CUiShapes::MakeDiscL(TInt aD, TInt aRingW)
+    {
+    CFbsBitmap* bmp = new (ELeave) CFbsBitmap;
+    CleanupStack::PushL(bmp);
+    User::LeaveIfError(bmp->Create(TSize(aD, aD), EGray256));
+    TInt len = CFbsBitmap::ScanLineLength(aD, EGray256);
+    HBufC8* row = HBufC8::NewLC(len);
+    TPtr8 p = row->Des();
+    p.SetLength(len);
+    p.FillZ();
+    // 4 x 4 samples a pixel, in units of 1/8 pixel so the sample centres are whole numbers
+    const TInt c = 4 * aD;                          // the centre
+    const TInt out2 = c * c;                        // radius aD/2
+    TInt inR = aRingW > 0 ? c - 8 * aRingW : 0;
+    if (inR < 0) inR = 0;
+    const TInt in2 = inR * inR;
+    for (TInt y = 0; y < aD; y++)
+        {
+        for (TInt x = 0; x < aD; x++)
+            {
+            TInt n = 0;
+            for (TInt sy = 0; sy < 4; sy++)
+                {
+                TInt dy = 8 * y + 2 * sy + 1 - c;
+                for (TInt sx = 0; sx < 4; sx++)
+                    {
+                    TInt dx = 8 * x + 2 * sx + 1 - c;
+                    TInt d2 = dx * dx + dy * dy;
+                    TBool in;
+                    if (aRingW < 0) in = d2 > out2;
+                    else if (aRingW > 0) in = d2 <= out2 && d2 > in2;
+                    else in = d2 <= out2;
+                    if (in) n++;
+                    }
+                }
+            p[x] = (TUint8)(n * 255 / 16);
+            }
+        bmp->SetScanLine(p, y);
+        }
+    CleanupStack::PopAndDestroy(row);
+    CleanupStack::Pop(bmp);
+    return bmp;
+    }
+
+CFbsBitmap* CUiShapes::MakeIconL(TInt aIcon, TInt aS, CUiFonts& aFonts)
+    {
+    // draw the icon white on black, 4 times bigger, then average each 4 x 4 block
+    const TInt b = Box(aS);
+    const TInt b4 = 4 * b;
+    CUiCanvas* big = CUiCanvas::NewL(TSize(b4, b4), EGray256);
+    CleanupStack::PushL(big);
+    big->Gc().SetBrushColor(KRgbBlack);
+    big->Gc().Clear();
+    TUiPainter pt(big->Gc(), aFonts, b4);
+    pt.SetRaw(ETrue);
+    pt.IconRaw(aIcon, b4 / 2, b4 / 2, 4 * aS, 0xFFFFFF);
+
+    CFbsBitmap* bmp = new (ELeave) CFbsBitmap;
+    CleanupStack::PushL(bmp);
+    User::LeaveIfError(bmp->Create(TSize(b, b), EGray256));
+    TInt len = CFbsBitmap::ScanLineLength(b, EGray256);
+    HBufC8* out = HBufC8::NewLC(len);
+    TPtr8 po = out->Des();
+    po.SetLength(len);
+    po.FillZ();
+    HBufC8* in = HBufC8::NewLC(b4);
+    TPtr8 pi = in->Des();
+    TInt* sum = (TInt*)User::AllocLC(b * sizeof(TInt));
+    for (TInt y = 0; y < b; y++)
+        {
+        for (TInt x = 0; x < b; x++) sum[x] = 0;
+        for (TInt k = 0; k < 4; k++)
+            {
+            big->Bitmap()->GetScanLine(pi, TPoint(0, 4 * y + k), b4, EGray256);
+            TInt n = Min(pi.Length(), b4);
+            for (TInt x = 0; x < n; x++) sum[x >> 2] += pi[x];
+            }
+        for (TInt x = 0; x < b; x++) po[x] = (TUint8)(sum[x] / 16);
+        bmp->SetScanLine(po, y);
+        }
+    CleanupStack::PopAndDestroy(3);         // sum, in, out
+    CleanupStack::Pop(bmp);
+    CleanupStack::PopAndDestroy(big);
+    return bmp;
+    }
+
+void CUiShapes::Fill(CFbsBitGc& aGc, const TPoint& aAt, CFbsBitmap* aMask, const TRect& aSrc, TUint32 aCol)
+    {
+    if (!aMask || aSrc.IsEmpty()) return;
+    TInt needW = aSrc.iBr.iX, needH = aSrc.iBr.iY;
+    if (!iInk || iInk->Size().iWidth < needW || iInk->Size().iHeight < needH)
+        {
+        TInt w = Max(needW, iInk ? iInk->Size().iWidth : 0);
+        TInt h = Max(needH, iInk ? iInk->Size().iHeight : 0);
+        w = (w + 63) & ~63;
+        h = (h + 63) & ~63;
+        delete iInk;
+        iInk = NULL;
+        TRAPD(err, iInk = CUiCanvas::NewL(TSize(w, h), EColor16MU));
+        if (err != KErrNone) return;
+        iInkCol = aCol ^ 1;                 // not filled yet
+        }
+    if (iInkCol != aCol)
+        {
+        iInk->Gc().SetBrushStyle(CGraphicsContext::ESolidBrush);
+        iInk->Gc().SetBrushColor(UiRgb(aCol));
+        iInk->Gc().Clear();
+        iInkCol = aCol;
+        }
+    aGc.BitBltMasked(aAt, iInk->Bitmap(), aSrc, aMask, EFalse);
+    }
+
+static void SolidRect(CFbsBitGc& aGc, TInt x1, TInt y1, TInt x2, TInt y2)
+    {
+    if (x2 > x1 && y2 > y1) aGc.DrawRect(TRect(x1, y1, x2, y2));
+    }
+
+void CUiShapes::RRect(CFbsBitGc& aGc, TInt x1, TInt y1, TInt x2, TInt y2, TInt r, TUint32 aCol)
+    {
+    aGc.SetPenStyle(CGraphicsContext::ENullPen);
+    aGc.SetBrushStyle(CGraphicsContext::ESolidBrush);
+    aGc.SetBrushColor(UiRgb(aCol));
+    CFbsBitmap* m = Disc(2 * r);
+    if (!m)
+        {
+        aGc.SetPenStyle(CGraphicsContext::ESolidPen);
+        aGc.SetPenColor(UiRgb(aCol));
+        aGc.DrawRoundRect(TRect(x1, y1, x2, y2), TSize(r, r));
+        return;
+        }
+    SolidRect(aGc, x1 + r, y1, x2 - r, y2);
+    SolidRect(aGc, x1, y1 + r, x1 + r, y2 - r);
+    SolidRect(aGc, x2 - r, y1 + r, x2, y2 - r);
+    Fill(aGc, TPoint(x1, y1), m, TRect(0, 0, r, r), aCol);
+    Fill(aGc, TPoint(x2 - r, y1), m, TRect(r, 0, 2 * r, r), aCol);
+    Fill(aGc, TPoint(x1, y2 - r), m, TRect(0, r, r, 2 * r), aCol);
+    Fill(aGc, TPoint(x2 - r, y2 - r), m, TRect(r, r, 2 * r, 2 * r), aCol);
     }
 
 // ------------------------------------------------------------------ canvas

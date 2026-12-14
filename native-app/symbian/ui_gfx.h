@@ -39,6 +39,42 @@ enum TUiIcon
     EIcHomeF, EIcSubs, EIcSubsF, EIcYou, EIcYouF     // Android tab icons, outline and filled (F)
     };
 
+class CUiCanvas;
+class TUiPainter;
+
+// Smooth (anti-aliased) edges: the bitmap context draws circles, rounded corners and
+// slanted lines with hard stair-step edges. These are 256-level coverage masks, made once
+// per size (4 x 4 samples a pixel) and kept; a shape is painted by blitting its colour
+// through the mask.
+class CUiShapes : public CBase
+    {
+public:
+    CUiShapes() : iClock(0), iInk(NULL), iInkCol(0) {}
+    ~CUiShapes();
+    // a disc of diameter aD in an aD x aD mask; aRingW > 0: only a ring that wide;
+    // aRingW < 0: the outside of the disc (to cut round corners into a picture)
+    CFbsBitmap* Disc(TInt aD, TInt aRingW = 0);
+    // an icon of size aS drawn white on black at 4 x and reduced; the mask is Box(aS) square,
+    // the icon's centre in its middle
+    CFbsBitmap* IconMask(TInt aIcon, TInt aS, class CUiFonts& aFonts);
+    static TInt Box(TInt aS) { return (aS * 3 / 2 + 3) & ~1; }
+    // paint aCol through aMask's aSrc rectangle at aAt
+    void Fill(CFbsBitGc& aGc, const TPoint& aAt, CFbsBitmap* aMask, const TRect& aSrc, TUint32 aCol);
+    // anti-aliased rounded rectangle and disc (corners from Disc masks)
+    void RRect(CFbsBitGc& aGc, TInt x1, TInt y1, TInt x2, TInt y2, TInt r, TUint32 aCol);
+private:
+    struct TEntry { TInt iKind; TInt iA; TInt iB; CFbsBitmap* iMask; TUint32 iUse; };
+    CFbsBitmap* Find(TInt aKind, TInt aA, TInt aB);
+    CFbsBitmap* Keep(TInt aKind, TInt aA, TInt aB, CFbsBitmap* aMask);   // NULL: not kept (deleted)
+    CFbsBitmap* MakeDiscL(TInt aD, TInt aRingW);
+    CFbsBitmap* MakeIconL(TInt aIcon, TInt aS, CUiFonts& aFonts);
+    enum { KMaxEntries = 160 };
+    RArray<TEntry> iCache;
+    TUint32 iClock;
+    CUiCanvas* iInk;            // a solid colour to blit through the masks
+    TUint32 iInkCol;
+    };
+
 // Fonts by (pixel size, bold), fetched once from a bitmap device.
 class CUiFonts : public CBase
     {
@@ -46,7 +82,9 @@ public:
     static CUiFonts* NewL(CFbsBitmapDevice* aDevice);
     ~CUiFonts();
     CFont* Font(TInt aPx, TBool aBold);
+    CUiShapes& Shapes() { return iShapes; }
 private:
+    CUiShapes iShapes;
     enum { KMax = 24 };
     CFbsBitmapDevice* iDev;     // not owned (must outlive fonts)
     TFontSpec iBase;
@@ -80,6 +118,9 @@ public:
     void Icon(TInt aIcon, TInt cx, TInt cy, TInt s, TUint32 aCol);
     void Image(const CFbsBitmap* aBmp, TInt x, TInt y) { iGc.BitBlt(TPoint(x, y), aBmp); }
     CFbsBitGc& Gc() { return iGc; }
+    // raw: plain stair-step drawing (used to make the smooth masks themselves)
+    void SetRaw(TBool aRaw) { iRaw = aRaw; }
+    void IconRaw(TInt aIcon, TInt cx, TInt cy, TInt s, TUint32 aCol);
 private:
     void IconPoly(const TInt* aPm, TInt aN, TInt cx, TInt cy, TInt h, TUint32 aCol, TInt aDir);
     void IconLines(const TInt* aPm, TInt aN, TInt cx, TInt cy, TInt h, TUint32 aCol, TInt aW, TInt aDir);
@@ -87,6 +128,7 @@ private:
     CFbsBitGc& iGc;
     CUiFonts& iFonts;
     TInt iW;
+    TBool iRaw;
     };
 
 // An offscreen bitmap with its device and gc.

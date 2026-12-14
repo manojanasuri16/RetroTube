@@ -116,9 +116,6 @@ private:
     CUiCanvas* iBottom;
     CUiCanvas* iVeilWhite;
     CUiCanvas* iVeilMask;       // EGray256 at 0x40
-    enum { KMasks = 4 };
-    CUiCanvas* iCircleMask[KMasks];   // EGray2 white discs for round avatars, by size
-    CUiCanvas* CircleMask(TInt aSize);
     void RoundCorners(TUiPainter& aP, TInt x, TInt y, TInt w, TInt h, TInt r, TUint32 aBg);
     TBool iTopDirty;
     TBool iBottomDirty;

@@ -112,7 +112,6 @@ CUiView::~CUiView()
     delete iBottom;
     delete iVeilWhite;
     delete iVeilMask;
-    for (TInt i = 0; i < KMasks; i++) delete iCircleMask[i];
     delete iFonts;          // releases fonts on the font canvas device
     delete iFontCanvas;
     delete iToast;
@@ -516,20 +515,18 @@ void CUiView::Art(TUiPainter& aP, const CUiItem* aItem, TInt x, TInt y, TInt s, 
 
 void CUiView::RoundCorners(TUiPainter& aP, TInt x, TInt y, TInt w, TInt h, TInt r, TUint32 aBg)
     {
-    // paint the outside of each corner arc in the background colour
+    // paint the outside of each corner arc in the background colour, with smooth edges
     if (r < 2) return;
-    for (TInt i = 0; i < r; i++)
-        {
-        // row i from the top edge: the arc starts at dx = r - sqrt(r^2 - (r-i)^2)
-        TInt dy = r - i;
-        TInt dx = 0;
-        while ((r - dx) * (r - dx) + dy * dy > r * r && dx < r) dx++;
-        if (dx <= 0) continue;
-        aP.Rect(x, y + i, x + dx, y + i + 1, aBg);
-        aP.Rect(x + w - dx, y + i, x + w, y + i + 1, aBg);
-        aP.Rect(x, y + h - 1 - i, x + dx, y + h - i, aBg);
-        aP.Rect(x + w - dx, y + h - 1 - i, x + w, y + h - i, aBg);
-        }
+    if (r > w / 2) r = w / 2;
+    if (r > h / 2) r = h / 2;
+    CUiShapes& sh = iFonts->Shapes();
+    CFbsBitmap* m = sh.Disc(2 * r, -1);
+    if (!m) return;
+    CFbsBitGc& gc = aP.Gc();
+    sh.Fill(gc, TPoint(x, y), m, TRect(0, 0, r, r), aBg);
+    sh.Fill(gc, TPoint(x + w - r, y), m, TRect(r, 0, 2 * r, r), aBg);
+    sh.Fill(gc, TPoint(x, y + h - r), m, TRect(0, r, r, 2 * r), aBg);
+    sh.Fill(gc, TPoint(x + w - r, y + h - r), m, TRect(r, r, 2 * r, 2 * r), aBg);
     }
 
 void CUiView::ArtWide(TUiPainter& aP, const CUiItem* aItem, TInt x, TInt y, TInt w, TInt aRadius,
@@ -554,31 +551,6 @@ void CUiView::ArtWide(TUiPainter& aP, const CUiItem* aItem, TInt x, TInt y, TInt
     if (aRadius > 0) RoundCorners(aP, x, y, w, h, aRadius, aBg);
     }
 
-CUiCanvas* CUiView::CircleMask(TInt aSize)
-    {
-    TInt free = -1;
-    for (TInt i = 0; i < KMasks; i++)
-        {
-        if (iCircleMask[i] && iCircleMask[i]->Size().iWidth == aSize) return iCircleMask[i];
-        if (!iCircleMask[i] && free < 0) free = i;
-        }
-    if (free < 0) { free = KMasks - 1; delete iCircleMask[free]; iCircleMask[free] = NULL; }
-    CUiCanvas* m = NULL;
-    TRAPD(err, m = CUiCanvas::NewL(TSize(aSize, aSize), EGray2));
-    if (err != KErrNone) return NULL;
-    CFbsBitGc& gc = m->Gc();
-    gc.SetPenStyle(CGraphicsContext::ENullPen);
-    gc.SetBrushStyle(CGraphicsContext::ESolidBrush);
-    gc.SetBrushColor(KRgbBlack);
-    gc.DrawRect(TRect(0, 0, aSize, aSize));
-    gc.SetBrushColor(KRgbWhite);
-    gc.SetPenStyle(CGraphicsContext::ESolidPen);
-    gc.SetPenColor(KRgbWhite);
-    gc.DrawEllipse(TRect(0, 0, aSize, aSize));
-    iCircleMask[free] = m;
-    return m;
-    }
-
 void CUiView::Avatar(TUiPainter& aP, const TDesC8* aUrl, const TDesC& aName, TInt x, TInt y, TInt d)
     {
     CFbsBitmap* b = NULL;
@@ -587,10 +559,10 @@ void CUiView::Avatar(TUiPainter& aP, const TDesC8* aUrl, const TDesC& aName, TIn
         b = iThumbs->Get(*aUrl, d, iThumbFetch);
         if (!b && !iThumbFetch && !iThumbs->Failed(*aUrl)) iThumbMissed = ETrue;
         }
-    CUiCanvas* m = b ? CircleMask(d) : NULL;
+    CFbsBitmap* m = b ? iFonts->Shapes().Disc(d) : NULL;     // smooth round edge
     if (b && m)
         {
-        aP.Gc().BitBltMasked(TPoint(x, y), b, TRect(0, 0, d, d), m->Bitmap(), EFalse);
+        aP.Gc().BitBltMasked(TPoint(x, y), b, TRect(0, 0, d, d), m, EFalse);
         return;
         }
     // a coloured disc with the first letter (Android's default channel picture)
