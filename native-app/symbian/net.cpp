@@ -134,6 +134,7 @@ public:
     TInt Wait(TRequestStatus& aStat, TInt aSecs, TInt aWhich);
     void CancelOp(TInt aWhich);
     TInt StartNet();
+    TInt OpenConn();
     TInt ReadIntFile(const TDesC& aPath);
     void ListIaps(TInt aRequested, TIapList& aOut);
     void StopNet();
@@ -300,6 +301,22 @@ void CWorker::ListIaps(TInt aRequested, TIapList& aOut)
     for (TInt i = 0; i < sc.iOtherN; i++) aOut.Add(sc.iOther[i], "other");
 }
 
+// RConnection::Open can fail with -4 (no memory) when the socket server session went bad or
+// the phone is short of RAM. Reconnect the session and try again before giving up.
+TInt CWorker::OpenConn()
+{
+    TInt err = iConn.Open(iSs);
+    for (TInt i = 0; err != KErrNone && i < 2; i++) {
+        LogF("net: RConnection::Open failed %d, reconnecting the socket server (try %d)", err, i + 1);
+        iSs.Close();
+        User::After(i == 0 ? 200000 : 1000000);
+        TInt e2 = iSs.Connect();
+        if (e2 != KErrNone) { LogF("net: RSocketServ::Connect failed %d", e2); err = e2; continue; }
+        err = iConn.Open(iSs);
+    }
+    return err;
+}
+
 TInt CWorker::StartNet()
 {
     iFreshConn = EFalse;
@@ -329,8 +346,17 @@ TInt CWorker::StartNet()
     const TInt tries = list.iN < KMaxStartTries ? list.iN : KMaxStartTries;
     for (TInt k = 0; k < tries; k++) {
         iap = list.iId[k];
-        err = iConn.Open(iSs);
-        if (err != KErrNone) { LogF("net: RConnection::Open failed %d", err); return err; }
+        err = OpenConn();
+        if (err != KErrNone) {
+            TInt freeRam = 0;
+            HAL::Get(HALData::EMemoryRAMFree, freeRam);
+            LogF("net: offline (cannot open a connection: %d, phone RAM free %d KB), retry in %d s",
+                err, freeRam / 1024, KOfflineBackoffSecs);
+            iFailTick = User::NTickCount();
+            iFailErr = err;
+            iM->iOffline = 1;
+            return err;
+        }
         iConnOpen = ETrue;
         TRequestStatus st;
         TCommDbConnPref pref;
