@@ -19,7 +19,7 @@ fi
 S=build/sis
 rm -rf "$S" && mkdir -p "$S/sys/bin" "$S/resource/apps" "$S/private/10003a3f/import/apps"
 cp "$O/retrotube.exe" "$S/sys/bin/"
-cp "$O/retrotube.rsc" "$O/retrotube_aif.mif" "$S/resource/apps/"
+cp "$O/retrotube.rsc" "$O/retrotube_icon.mif" "$S/resource/apps/"
 cp "$O/retrotube_reg.rsc" "$S/private/10003a3f/import/apps/"
 mkdir -p dist
 "$PY" "$ENS" simplesis --uid=0xE7A3D509 --version="$VERSION" --caption="RetroTube" --vendor="RetroTube" \

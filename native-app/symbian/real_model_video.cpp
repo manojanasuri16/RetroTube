@@ -6,6 +6,7 @@
 #include "textconv.h"
 #include "log.h"
 #include "id3.h"
+#include "ui_engine.h"
 
 static const TInt KQualityCap = 720;
 static const TInt EKeyVideosList = 0x7e01;  // list key of the downloaded videos page (beside real_model.cpp's keys)        // the quality picker offers up to this
@@ -60,7 +61,10 @@ void CRealModel::WatchL(const CUiItem& aItem, TInt aStartMs)
     delete iVideoItem;
     iVideoItem = it;
     iVideoResumeMs = aStartMs;
-    if (!iVideo) iVideo = CVideoScreen::NewL(*this);
+    if (!iVideo) {
+        iVideo = CVideoScreen::NewL(*this);
+        iVideo->SetPanel(iHost ? iHost->HostVideoPanel() : NULL);
+    }
     // the audio player pauses while a video plays; the keys go to the video screen
     if (iPlayer->State() == EPlayPlaying || iPlayer->State() == EPlayLoading) {
         iVideoWasPlayingAudio = ETrue;
@@ -89,6 +93,7 @@ void CRealModel::WatchL(const CUiItem& aItem, TInt aStartMs)
         tc::ToUtf16(*it->iId, iNextFor);
         iNextReq = Max(0, iSvc->Next(*it->iId));
     }
+    WatchInfoL(ETrue);
 }
 
 void CRealModel::SetVideoNextL(const yt::Vec<yt::Item>& aItems)
@@ -177,6 +182,7 @@ void CRealModel::VideoPosition(TInt aMs) { iWatch->SetPlayPos(aMs); }
 void CRealModel::LeaveVideo()
 {
     if (iVideo) iVideo->Hide();             // first: the player lets go of the window file
+    if (iHost) iHost->HostWatch(NULL);
     if (iWatch->Busy()) iWatch->Cancel();
     if (iNextReq && iNextMode == ENextVideo) { iSvc->Cancel(iNextReq); iNextReq = 0; }
     iPlayer->SetKeyTarget(NULL);
@@ -329,7 +335,7 @@ void CRealModel::RateVideo(const CUiItem& aItem, TInt aRating)
     iSvc->Rate(*aItem.iId, aRating > 0 ? ERateLike : aRating < 0 ? ERateDislike : ERateNone);
     if (tc::Ptr8(iSvc->iLastWatch) == *aItem.iId) iSvc->iLastLikeStatus = aRating;
     const TDesC& t = aRating > 0 ? _L("Liked") : aRating < 0 ? _L("Disliked") : _L("Rating removed");
-    if (iVideo && iVideo->Shown()) iVideo->SetMessage(t);
+    if (iVideo && iVideo->Shown()) { iVideo->SetMessage(t); WatchInfo(); }
     else Toast(t);
 }
 
@@ -442,7 +448,7 @@ void CRealModel::DlDone(TInt aErr, const TDesC& aPath, const TDesC& aMsg)
     }
     LogF("download: done %d", aErr);
     if (aErr == KErrNone && it) TRAP_IGNORE(NoteDownloadL(*it));
-    if (iVideo && iVideo->Shown()) iVideo->SetMessage(t);
+    if (iVideo && iVideo->Shown()) { iVideo->SetMessage(t); WatchInfo(); }
     else Toast(t);
     delete it;
     StartNextDownload();
@@ -536,4 +542,123 @@ void CRealModel::VideosListL()
                                 _L("No downloaded videos yet. Open a video, tap the three dots, then Download video."),
                                 items, EKeyVideosList, EFalse);
     CleanupStack::PopAndDestroy();
+}
+
+// ------------------------------------------------------------------ the list under the video
+void CRealModel::SetHost(MUiHost* aHost)
+{
+    iHost = aHost;
+    if (iVideo) iVideo->SetPanel(aHost ? aHost->HostVideoPanel() : NULL);
+}
+
+static void SetFromUtf8L(HBufC*& aDst, const yt::Str& aText)
+{
+    HBufC* b = UiFromUtf8L(tc::Ptr8(aText));
+    delete aDst;
+    aDst = b;
+}
+
+void CRealModel::WatchInfoL(TBool aNewVideo)
+{
+    if (!iVideoItem || !iHost) return;
+    if (!iWatchInfo) iWatchInfo = new (ELeave) CUiWatchInfo;
+    CUiWatchInfo& w = *iWatchInfo;
+    if (aNewVideo || !w.iItem || *w.iItem->iId != *iVideoItem->iId) w.ResetL(*iVideoItem);
+    w.iNext = &iVideoNext;
+    w.iSaved = VideoSaved(*iVideoItem);
+    w.iSignedIn = iSvc->SignedIn();
+    w.iAutoplay = iSvc->Settings().iAutoplay;
+    w.iNextLoading = iNextReq != 0 && iNextMode == ENextVideo;
+    if (tc::Ptr8(iSvc->iLastWatch) == *iVideoItem->iId) {
+        // the watch page answered: views, age, channel, likes, description
+        SetFromUtf8L(w.iViews, iSvc->iLastViews);
+        SetFromUtf8L(w.iAge, iSvc->iLastAge);
+        if (!iSvc->iLastChannel.empty()) SetFromUtf8L(w.iChannel, iSvc->iLastChannel);
+        SetFromUtf8L(w.iSubs, iSvc->iLastSubs);
+        SetFromUtf8L(w.iLikes, iSvc->iLastLikes);
+        SetFromUtf8L(w.iDesc, iSvc->iLastDesc);
+        if (!iSvc->iLastChannelThumb.empty()) CUiWatchInfo::Set8L(w.iAvatar, tc::Ptr8(iSvc->iLastChannelThumb));
+        CUiWatchInfo::Set8L(w.iChannelId, tc::Ptr8(iSvc->iLastChannelId));
+        w.iLike = iSvc->iLastLikeStatus;
+        w.iSubscribed = w.iSignedIn ? iSvc->iLastSubscribed : -1;
+        w.iLoaded = ETrue;
+    }
+    iHost->HostWatch(&w);
+}
+
+void CRealModel::WatchBtnL(TInt aBtn)
+{
+    if (!iVideoItem) return;
+    CUiItem* it = iVideoItem->CloneL();      // WatchL / LeaveVideo may replace iVideoItem
+    CleanupStack::PushL(it);
+    TBool same = tc::Ptr8(iSvc->iLastWatch) == *it->iId;
+    switch (aBtn) {
+    case EWBLike:
+    case EWBDislike: {
+        if (!iSvc->SignedIn()) { Toast(_L("Sign in to rate videos: tap You, then Sign in")); break; }
+        TInt want = aBtn == EWBLike ? 1 : -1;
+        RateVideo(*it, same && iSvc->iLastLikeStatus == want ? 0 : want);
+        break; }
+    case EWBSubscribe: {
+        if (!iSvc->SignedIn()) { Toast(_L("Sign in to subscribe: tap You, then Sign in")); break; }
+        if (!same || iSvc->iLastChannelId.empty()) { Toast(_L("The channel is still loading")); break; }
+        TBool on = iSvc->iLastSubscribed != 1;
+        TInt r = iSvc->Subscribe(tc::Ptr8(iSvc->iLastChannelId), on);
+        if (r < 0) { Toast(_L("Could not reach YouTube")); break; }
+        iSvc->iLastSubscribed = on ? 1 : 0;      // at once; put back if YouTube says no
+        Toast(on ? _L("Subscribed") : _L("Unsubscribed"));
+        WatchInfoL(EFalse);
+        break; }
+    case EWBChannel: {
+        if (!same || iSvc->iLastChannelId.empty()) { Toast(_L("The channel is still loading")); break; }
+        CUiItem* c = CUiItem::NewL(EKindArtist, iSvc->iLastChannelId.c_str(), iSvc->iLastChannel.c_str(),
+                                   NULL, NULL, iSvc->iLastSubs.c_str(),
+                                   iSvc->iLastChannelThumb.empty() ? NULL : iSvc->iLastChannelThumb.c_str(), 0);
+        CleanupStack::PushL(c);
+        if (iVideo && iVideo->Shown() && iVideo->Playing()) iVideo->Pause();
+        LeaveVideo();
+        if (iHost) iHost->HostOpenL(EPageDetail, c);
+        CleanupStack::PopAndDestroy(c);
+        break; }
+    case EWBDownload:
+        if (VideoSaved(*it)) Toast(_L("Already on the phone: You tab, Downloads"));
+        else DownloadVideo(*it);
+        break;
+    case EWBListen: ListenL(*it); break;
+    case EWBSave: AddToPlaylistL(*it); break;
+    case EWBQuality: QualityMenuL(); break;
+    case EWBComments: OpenCommentsL(*it); break;
+    case EWBSleep: SleepMenuL(); break;
+    case EWBAutoplay: {
+        TBool on = !iSvc->Settings().iAutoplay;
+        SetSetting(ESetAutoplay, on);
+        Toast(on ? _L("Autoplay on") : _L("Autoplay off"));
+        WatchInfoL(EFalse);
+        break; }
+    default: break;
+    }
+    CleanupStack::PopAndDestroy(it);
+}
+
+// a tap on an up next card: watch it; in a list, the videos after it stay up next
+void CRealModel::WatchOpenL(TInt aK)
+{
+    if (aK < 0 || aK >= iVideoNext.Count()) return;
+    CUiItem* n = iVideoNext[aK];
+    iVideoNext.Remove(aK);
+    CleanupStack::PushL(n);
+    if (iVideoNextList)
+        for (TInt i = 0; i < aK; i++) { delete iVideoNext[0]; iVideoNext.Remove(0); }
+    else iVideoNext.ResetAndDestroy();       // its own related videos come next
+    WatchL(*n, 0);
+    CleanupStack::PopAndDestroy(n);
+}
+
+void CRealModel::SubscribeDone(TBool aOk)
+{
+    if (aOk) return;
+    // YouTube said no: show the button as it was
+    if (iSvc->iLastSubscribed >= 0) iSvc->iLastSubscribed = 1 - iSvc->iLastSubscribed;
+    Toast(_L("The subscription was not saved on the account"));
+    WatchInfo();
 }

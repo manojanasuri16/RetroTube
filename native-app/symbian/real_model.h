@@ -66,7 +66,7 @@ public:
     void Command(TInt aCmd, const CUiItem* aItem, TInt aArg);
     TInt Setting(TInt aKey);
     void SetSetting(TInt aKey, TInt aValue);
-    void SetHost(MUiHost* aHost) { iHost = aHost; }
+    void SetHost(MUiHost* aHost);
     TBool RowsL(TInt aPage, RPointerArray<CUiRow>& aRows);
     TBool UiAction(TInt aAct, TInt aArg, const CUiItem* aItem);
     TInt Strings(TInt aWhich, const RPointerArray<HBufC>*& aOut);
@@ -152,6 +152,12 @@ private:
     void OpenCommentsL(const CUiItem& aItem);
     void RateVideo(const CUiItem& aItem, TInt aRating);
     void SetVideoNextL(const yt::Vec<yt::Item>& aItems);
+    // the list under the video (CUiWatch): fill it from the watch page and tell the view
+    void WatchInfoL(TBool aNewVideo);
+    void WatchInfo() { TRAP_IGNORE(WatchInfoL(EFalse)); }
+    void WatchBtnL(TInt aBtn);
+    void WatchOpenL(TInt aK);
+    void SubscribeDone(TBool aOk);
     void VideoSleepTick();
     TBool VideoSaved(const CUiItem& aItem);
     void VideosListL();
@@ -274,6 +280,7 @@ private:
     TVideoDlObserver iDlObs;
     CVideoScreen* iVideo;
     CUiItem* iVideoItem;            // what the screen shows
+    CUiWatchInfo* iWatchInfo;       // what the list under the video shows (the view reads it)
     RPointerArray<CUiItem> iVideoNext;   // up next (the list it came from, or its related videos)
     RPointerArray<CUiItem> iDlQueue;     // downloads waiting
     TInt iVideoResumeMs;            // position to start at once the file is ready

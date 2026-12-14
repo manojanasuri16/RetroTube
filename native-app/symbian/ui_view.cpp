@@ -10,6 +10,7 @@
 #include "ui_view.h"
 #include "ui_page.h"
 #include "ui_player.h"
+#include "ui_watch.h"
 #include "ui_text.h"
 #include "ui_log.h"
 #include "app.hrh"
@@ -61,6 +62,7 @@ void CUiView::ConstructL(MUiThumbSource* aThumbSource)
     iRoots[ETabExplore] = CUiPage::NewL(*this, EPageExplore);
     iRoots[ETabLibrary] = CUiPage::NewL(*this, EPageLibrary);
     iPlayer = CUiPlayer::NewL(*this);
+    iWatch = CUiWatch::NewL(*this);
     UiLog(_L("boot: view hook model"));
     iModel.SetObserver(this);
     iModel.SetHost(this);
@@ -101,6 +103,7 @@ CUiView::~CUiView()
     delete iIdle;
     delete iToastTimer;
     delete iPlayer;
+    delete iWatch;
     iStack.ResetAndDestroy();
     for (TInt i = 0; i < ETabCount; i++) delete iRoots[i];
     delete iThumbs;
@@ -422,6 +425,16 @@ void CUiView::HostOpenL(TInt aPageType, const CUiItem* aItem)
         }
     PushL(p);
     Redraw();
+    }
+
+void CUiView::HostWatch(const CUiWatchInfo* aInfo)
+    {
+    iWatch->SetInfo(aInfo);
+    }
+
+MVideoPanel* CUiView::HostVideoPanel()
+    {
+    return iWatch;
     }
 
 void CUiView::HostRefresh()
@@ -1052,6 +1065,7 @@ void CUiView::ThumbReady(const TDesC8& aUrl)
     for (TInt i = 0; i < ETabCount; i++) iRoots[i]->ThumbReady(aUrl);
     for (TInt i = 0; i < iStack.Count(); i++) iStack[i]->ThumbReady(aUrl);
     iPlayer->ThumbReady(aUrl);
+    iWatch->ThumbReady(aUrl);
     const CUiItem* cur = iModel.Current();
     if (cur && *cur->iThumb == aUrl) iBottomDirty = ETrue;
     Redraw();

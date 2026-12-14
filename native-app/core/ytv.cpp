@@ -305,6 +305,11 @@ Request VLikeRequest(const Session& s, const Str& videoId, int rating) {
     return WebRequest(s, ep, "\"target\":{\"videoId\":" + Q(videoId) + "}");
 }
 
+Request VSubscribeRequest(const Session& s, const Str& channelId, bool on) {
+    return WebRequest(s, on ? "subscription/subscribe" : "subscription/unsubscribe",
+                      "\"channelIds\":[" + Q(channelId) + "],\"params\":\"" + (on ? "EgIIAhgA" : "CgIIAhgA") + "\"");
+}
+
 // ------------------------------------------------------------------ item parsing
 static bool IsLiveStyle(const Str& style) { return Contains(style, "LIVE"); }
 
@@ -489,6 +494,8 @@ bool ParseVWatch(const Str& body, VWatch& out) {
             out.title = VText(p.get("title"));
             out.views = VText(p.get("viewCount").get("videoViewCountRenderer").get("viewCount"));
             out.date = VText(p.get("dateText"));
+            out.shortViews = VText(p.get("viewCount").get("videoViewCountRenderer").get("shortViewCount"));
+            out.age = VText(p.get("relativeDateText"));
             const Json* like = FindKey(p.get("videoActions"), "likeButtonViewModel");
             if (like) {
                 const Json* bvm = FindKey(*like, "buttonViewModel");
@@ -507,6 +514,8 @@ bool ParseVWatch(const Str& body, VWatch& out) {
             if (out.channelId.empty()) out.channelId = FindChannelId(o);
             out.subs = VText(o.get("subscriberCountText"));
             out.channelThumb = LastThumbUrl(o.get("thumbnail"));
+            const Json* sub = FindKey(s.get("subscribeButton"), "subscribed");
+            if (sub && sub->isBool()) out.subscribed = sub->b() ? 1 : 0;
             out.description = VText(s.get("attributedDescription"));
             if (out.description.empty()) out.description = VText(s.get("description"));
         } else if (c.has("itemSectionRenderer")) {

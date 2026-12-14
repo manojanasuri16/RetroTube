@@ -104,6 +104,7 @@ enum TUiChange
     };
 
 class MUiHost;
+class MVideoPanel;
 
 class MUiModelObserver
     {
@@ -161,6 +162,41 @@ public:
 
 enum TUiStrings { EStrRecent = 0, EStrSuggest, EStrChips };
 
+// The watch screen (the list under the video): the model fills it, the view draws it.
+// TUiActType EActWatchBtn takes one of these as its arg; EActWatchOpen the up next index.
+enum TUiWatchBtn
+    {
+    EWBLike = 0, EWBDislike, EWBSubscribe, EWBChannel, EWBDownload, EWBListen, EWBSave,
+    EWBQuality, EWBComments, EWBSleep, EWBAutoplay
+    };
+
+class CUiWatchInfo : public CBase
+    {
+public:
+    CUiWatchInfo();
+    ~CUiWatchInfo();
+    void ResetL(const CUiItem& aItem);        // a new video: its item, the rest empty
+    static void SetL(HBufC*& aDst, const TDesC& aText);
+    static void Set8L(HBufC8*& aDst, const TDesC8& aText);
+    CUiItem* iItem;       // the video (owned)
+    HBufC* iViews;        // "23M views"
+    HBufC* iAge;          // "12 years ago"
+    HBufC* iChannel;
+    HBufC* iSubs;         // "1.26M subscribers"
+    HBufC* iLikes;        // "110K"
+    HBufC* iDesc;
+    HBufC8* iAvatar;      // channel picture URL
+    HBufC8* iChannelId;
+    TInt iLike;           // 1 liked, -1 disliked, 0 neither
+    TInt iSubscribed;     // 1, 0, -1 unknown (signed out / no button)
+    TBool iSaved;         // downloaded to the phone
+    TBool iSignedIn;
+    TBool iAutoplay;
+    TBool iLoaded;        // the watch page answered (views, channel...)
+    TBool iNextLoading;   // up next still coming
+    const RPointerArray<CUiItem>* iNext;   // up next (not owned)
+    };
+
 // What the model may ask of the view (CUiView implements it).
 class MUiHost
     {
@@ -176,6 +212,10 @@ public:
     virtual void HostExit() = 0;
     virtual TInt HostPageType() = 0;         // TUiPageType of the page on top
     virtual TInt HostPageKey() = 0;          // key of a list page from HostListL, else 0
+    // the watch screen's list under the video: what it shows changed (NULL: no video);
+    // the info stays the model's and lives until the next call
+    virtual void HostWatch(const CUiWatchInfo* /*aInfo*/) {}
+    virtual MVideoPanel* HostVideoPanel() { return NULL; }
     };
 
 // Where thumbnails come from: the UI asks for a URL, the source later calls

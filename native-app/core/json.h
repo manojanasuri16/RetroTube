@@ -33,6 +33,7 @@ public:
 
     Type type() const { return t_; }
     bool isNull() const { return t_ == Null; }
+    bool isBool() const { return t_ == Bool; }
     bool isStr() const { return t_ == Str; }
     bool isNum() const { return t_ == Num; }
     bool isArr() const { return t_ == Arr; }

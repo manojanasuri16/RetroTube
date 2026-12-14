@@ -1,8 +1,14 @@
 // ui_video: the video screen. A full-screen window-owning control above the main view,
 // with CVideoPlayerUtility (MMF, mediaclientvideo.lib) drawing into its window.
-//   portrait  (360x640): the video in the top 16:9 band, title, seek bar and buttons below.
-//   landscape (640x360): the video fills the screen; a tap shows the top and bottom bars
-//                        for 4 s (the video is clipped so the bars are not drawn over).
+// Laid out like the Android YouTube watch screen:
+//   portrait  (360x640): the video in the top 16:9 band with a thin red progress line under
+//                        it; under that the watch list (MVideoPanel: title, channel, buttons,
+//                        up next), painted by the UI into a bitmap that this control blits.
+//   landscape (640x360): the video fills the screen.
+// A tap on the video shows the controls for 4 s (they stay while paused): strips over the
+// top and bottom of the picture. The phone draws the video itself, so nothing can be painted
+// on top of it: the video is clipped to the band between the strips while they show.
+// A double tap on the left or right third jumps 10 s back or forward.
 // The model (CRealModel) owns the job: it fetches the MP4 (CVideoFetch), shows progress
 // here, then calls OpenL. Volume and media keys come from CPlayer's RemCon target
 // (CPlayer::SetKeyTarget), re-registered by the model each time a video starts.
@@ -12,6 +18,25 @@
 #include <coecntrl.h>
 #include <videoplayer.h>
 #include "volkeys.h"
+
+// the list under the video (CUiWatch); coordinates are the panel's own (0,0 = its top left)
+class MVideoPanelHost
+{
+public:
+    virtual void PanelRedraw() = 0;             // the bitmap changed: blit it now
+    virtual void PanelRedrawAll() = 0;          // the poster came: the whole screen, soon
+};
+
+class MVideoPanel
+{
+public:
+    virtual void PanelAttach(MVideoPanelHost* aHost) = 0;   // NULL: the screen is hidden
+    virtual void PanelResize(const TSize& aSize) = 0;       // (0,0): not shown (landscape)
+    virtual CFbsBitmap* PanelBitmap() = 0;                  // painted already; NULL: nothing yet
+    virtual void PanelPointer(TInt aType, const TPoint& aPt) = 0;    // 0 down, 1 drag, 2 up
+    // the video's 16:9 thumbnail at width aW when it is in memory (only looks: no fetch)
+    virtual CFbsBitmap* PanelPoster(TInt aW) = 0;
+};
 
 class MVideoScreenObserver
 {
@@ -29,11 +54,16 @@ public:
     virtual void VideoPosition(TInt aMs) = 0;   // every half second while playing
 };
 
-class CVideoScreen : public CCoeControl, public MVideoPlayerUtilityObserver, public MVolKeyObserver
+class CVideoScreen : public CCoeControl, public MVideoPlayerUtilityObserver, public MVolKeyObserver,
+                     public MVideoPanelHost
 {
 public:
     static CVideoScreen* NewL(MVideoScreenObserver& aObs);
     ~CVideoScreen();
+    void SetPanel(MVideoPanel* aPanel);         // the list under the video (not owned)
+    // MVideoPanelHost
+    void PanelRedraw();
+    void PanelRedrawAll() { if (iShown) DrawDeferred(); }
     // shows the screen (portrait) with a title and the "getting the video" state
     void ShowL(const TDesC& aTitle, const TDesC& aSub);
     void Hide();                                // closes the player, back to portrait
@@ -91,7 +121,10 @@ private:
     void Tick();
     void DrawButton(CWindowGc& aGc, TInt aBtn) const;
     void DrawSeek(CWindowGc& aGc) const;
+    void DrawTime(CWindowGc& aGc, TInt aX, TInt aY) const;
     static void Time(TInt aMs, TDes& aOut);
+    TBool InVideo(const TPoint& aPt) const;
+    void Tap(const TPoint& aPt);
     TInt TotalMs() const { return iTotalMs > 0 ? iTotalMs : iBaseMs + iDurMs; }
 
     MVideoScreenObserver& iObs;
@@ -117,12 +150,18 @@ private:
     // layout
     TRect iVideoArea;                           // where the video may go
     TRect iVideoRect;                           // fitted, aspect kept
-    TRect iTopBar, iBottomBar;                  // landscape bars
+    TRect iTopBar, iBottomBar;                  // the control strips (over the video)
+    TRect iPanelRect;                           // portrait: the list under the video
+    TInt iSeekY, iSeekX0, iSeekX1;              // the progress line
     TRect iSeek;                                // the seek bar's touch box
     TRect iBtn[EBtnCount];
     // touch
     TInt iDown;                                 // pressed button
     TBool iSeeking;
     TInt iSeekMs;
+    TBool iPanelTouch;                          // the finger went down on the list
+    TInt64 iLastTapT;                           // double tap: the first tap's time and side
+    TInt iLastTapSide;
+    MVideoPanel* iPanel;
 };
 #endif

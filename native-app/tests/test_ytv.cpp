@@ -95,6 +95,10 @@ static void TestRequests() {
     CHECK(Has(r.body, "\"target\":{\"videoId\":\"v9\"}"));
     CHECK(Has(VLikeRequest(s, "v9", 0).url, "/like/removelike?"));
     CHECK(Has(VLikeRequest(s, "v9", -1).url, "/like/dislike?"));
+    r = VSubscribeRequest(s, "UCabc", true);
+    CHECK(Has(r.url, "/subscription/subscribe?"));
+    CHECK(Has(r.body, "\"channelIds\":[\"UCabc\"]"));
+    CHECK(Has(VSubscribeRequest(s, "UCabc", false).url, "/subscription/unsubscribe?"));
 
     Str vis, ver;
     ParseVSession("x \"VISITOR_DATA\":\"Cgt%3D\",\"INNERTUBE_CLIENT_VERSION\":\"2.2026\" y", vis, ver);
@@ -172,6 +176,9 @@ static void TestWatch() {
     CHECK_EQ(w.channelId, "UCSMOQeBJ2RAnuFungnQOxLg");
     CHECK_EQ(w.subs, "1.26M subscribers");
     CHECK_EQ(w.likes, "110K");
+    CHECK_EQ(w.shortViews, "23M views");
+    CHECK_EQ(w.age, "12 years ago");
+    CHECK(w.subscribed == 0);
     CHECK(Has(w.channelThumb, "https://"));
     CHECK(Has(w.description, "UHD High Frame rate version of the iconic short film"));
     CHECK(w.related.size() == 20);
@@ -368,6 +375,7 @@ static void TestSignedIn() {
     CHECK(ParseVWatch(ReadFile("fixtures_signed_in/next.json"), w));
     CHECK(!w.title.empty() && !w.channelId.empty() && !w.likes.empty());
     CHECK(w.likeStatus == 0);                                              // INDIFFERENT
+    CHECK(w.subscribed == 0);
     CHECK(w.related.size() == 21 && !w.relatedCont.empty() && !w.commentsCont.empty());
 }
 

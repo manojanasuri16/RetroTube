@@ -44,11 +44,13 @@ struct VFeed {
 
 struct VWatch {
     Str id, title, views, date, channel, channelId, channelThumb, subs, likes, description;
+    Str shortViews, age;  // "23M views", "12 years ago" (the watch page's short forms)
     int likeStatus;  // 1 liked, -1 disliked, 0 neither / unknown (signed in only)
+    int subscribed;  // 1 subscribed, 0 not, -1 unknown (no subscribe button)
     Vec<VItem> related;
     Str relatedCont;
     Str commentsCont;  // token for the first comments page ("" = comments off)
-    VWatch() : likeStatus(0) {}
+    VWatch() : likeStatus(0), subscribed(-1) {}
 };
 
 struct VComment {
@@ -117,6 +119,7 @@ Request VHistoryRequest(const Session& s);        // FEhistory (YouTube's own wa
 Request VWatchLaterRequest(const Session& s);     // VLWL
 Request VLikedRequest(const Session& s);          // VLLL
 Request VLikeRequest(const Session& s, const Str& videoId, int rating);  // 1 like, -1 dislike, 0 remove
+Request VSubscribeRequest(const Session& s, const Str& channelId, bool on);  // subscribe / unsubscribe
 
 // ---- parsers
 bool ParseVFeed(const Str& body, VFeed& out);          // search, browse, any continuation

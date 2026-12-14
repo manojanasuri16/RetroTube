@@ -21,7 +21,7 @@ enum TReqKind
 {
     EReqHome = 1, EReqHomeMore, EReqExplore, EReqSearch, EReqSearchMore, EReqSuggest, EReqBrowse,
     EReqRelated, EReqNext, EReqLyrics, EReqLibrary, EReqAccount, EReqRate, EReqPlaylistAdd,
-    EReqPlaylistCreate, EReqSession, EReqBrowseMore, EReqComments
+    EReqPlaylistCreate, EReqSession, EReqBrowseMore, EReqComments, EReqSubscribe
 };
 
 // RetroTube: playlists (FEplaylist_aggregation), Watch later (VLWL), channels (FEchannels),
@@ -95,6 +95,7 @@ public:
     TInt Comments(const TDesC8& aVideoId);                         // PageReady(EReqComments): first comments page
     TInt Library(TLibraryKind aKind);                              // needs sign-in (see TLibraryKind)
     TInt Rate(const TDesC8& aVideoId, TRating aRating);            // account like/dislike/none (no-op -> ServiceError when signed out)
+    TInt Subscribe(const TDesC8& aChannelId, TBool aOn);           // ActionDone(EReqSubscribe)
     TInt AddToPlaylist(const TDesC8& aPlaylistId, const TDesC8& aVideoId);
     TInt CreatePlaylist(const TDesC& aTitle, const TDesC8& aVideoId);
     void Cancel(TInt aReq);
@@ -124,7 +125,7 @@ private:
         yt::Str iErr;
         TJob() : iReq(0), iKind(0), iStage(0), iLeft(0), iWaiting(ETrue), iN(0) {}
     };
-    CService(RFs& aFs, MServiceObserver& aObs) : iFs(aFs), iObs(aObs), iNextReq(1), iThumbObs(NULL), iErrCb(NULL), iLastLikeStatus(0) {}
+    CService(RFs& aFs, MServiceObserver& aObs) : iFs(aFs), iObs(aObs), iNextReq(1), iThumbObs(NULL), iErrCb(NULL), iLastLikeStatus(0), iLastSubscribed(-1) {}
     static TInt ErrCb(TAny* aPtr);
     void ConstructL(const TDesC& aDataDir, const TDesC8& aVersion);
     virtual void NetReply(TInt aTag, TInt aErr, TInt aHttp, const TDesC8& aBody);
@@ -164,6 +165,9 @@ private:
 public:
     // what the last watch page (Related) said about the account's rating of that video
     yt::Str iLastWatch, iLastLikes;
+    // the watch page of iLastWatch (EReqNext): what the video screen shows under the video
+    yt::Str iLastViews, iLastAge, iLastChannel, iLastChannelId, iLastChannelThumb, iLastSubs, iLastDesc;
+    TInt iLastSubscribed;           // 1, 0, -1 unknown
     TInt iLastLikeStatus;
 };
 #endif

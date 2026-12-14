@@ -15,7 +15,7 @@ MACRO           RYTMN_NO_STL
 
 SOURCEPATH      ..\symbian
 SOURCE          app.cpp real_model.cpp real_model_video.cpp
-SOURCE          ui_video.cpp vfetch.cpp
+SOURCE          ui_video.cpp ui_watch.cpp vfetch.cpp
 SOURCE          ui_view.cpp ui_page.cpp ui_player.cpp ui_engine.cpp ui_gfx.cpp
 SOURCE          ui_thumbs.cpp ui_model.cpp ui_text.cpp ui_fakemodel.cpp ui_log.cpp
 SOURCE          service.cpp adapters.cpp settings.cpp localscan.cpp scrobble.cpp thumbs.cpp auth.cpp

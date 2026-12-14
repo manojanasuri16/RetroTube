@@ -12,6 +12,7 @@
 
 class CUiPage;
 class CUiPlayer;
+class CUiWatch;
 class CIdle;
 
 enum TUiTab { ETabHome = 0, ETabExplore, ETabLibrary, ETabCount };
@@ -65,6 +66,8 @@ public:
     void HostRefresh();
     void HostBack();
     void HostExit();
+    void HostWatch(const CUiWatchInfo* aInfo);
+    MVideoPanel* HostVideoPanel();
     TInt HostPageType();
     TInt HostPageKey();
     void PushL(CUiPage* aPage);      // takes ownership
@@ -127,6 +130,7 @@ private:
     CUiPage* iRoots[ETabCount];
     RPointerArray<CUiPage> iStack;
     CUiPlayer* iPlayer;
+    CUiWatch* iWatch;           // the list under the video on the watch screen
     TBool iPlayerOpen;
     TInt iTab;
 

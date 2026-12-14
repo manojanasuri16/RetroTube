@@ -32,7 +32,7 @@ if grep -qE "\*\*\*|error:|Error:|undefined reference" "$B/build.log" || [ ! -f 
   echo "build failed:"; grep -E "\*\*\*|error|Error|undefined" "$B/build.log" | head -60; exit 1
 fi
 mkdir -p "$B/out"
-"$SDK/csl-gcc/bin/mifconv" "$B/out/retrotube_aif.mif" /c32 gfx/retrotube.svg >"$B/mifconv.log" 2>&1 || { cat "$B/mifconv.log"; exit 1; }
+"$SDK/csl-gcc/bin/mifconv" "$B/out/retrotube_icon.mif" /c32 gfx/retrotube.svg >"$B/mifconv.log" 2>&1 || { cat "$B/mifconv.log"; exit 1; }
 cp "$rel/retrotube.exe" "$z/resource/apps/retrotube.rsc" "$z/private/10003a3f/import/apps/retrotube_reg.rsc" "$B/out/"
 echo "retrotube.exe: $(wc -c <"$B/out/retrotube.exe") bytes"
 sh ./pack_sis.sh "$VERSION"

@@ -114,3 +114,58 @@ void CUiLyrics::AppendL(TInt aMs, const char* aLine)
     CleanupStack::Pop(l);
     iTimes.AppendL(aMs);
     }
+
+// ------------------------------------------------------------------ watch screen info
+CUiWatchInfo::CUiWatchInfo()
+    : iItem(NULL), iViews(NULL), iAge(NULL), iChannel(NULL), iSubs(NULL), iLikes(NULL), iDesc(NULL),
+      iAvatar(NULL), iChannelId(NULL), iLike(0), iSubscribed(-1), iSaved(EFalse), iSignedIn(EFalse),
+      iAutoplay(EFalse), iLoaded(EFalse), iNextLoading(EFalse), iNext(NULL)
+    {
+    }
+
+CUiWatchInfo::~CUiWatchInfo()
+    {
+    delete iItem;
+    delete iViews;
+    delete iAge;
+    delete iChannel;
+    delete iSubs;
+    delete iLikes;
+    delete iDesc;
+    delete iAvatar;
+    delete iChannelId;
+    }
+
+void CUiWatchInfo::SetL(HBufC*& aDst, const TDesC& aText)
+    {
+    HBufC* b = aText.AllocL();
+    delete aDst;
+    aDst = b;
+    }
+
+void CUiWatchInfo::Set8L(HBufC8*& aDst, const TDesC8& aText)
+    {
+    HBufC8* b = aText.AllocL();
+    delete aDst;
+    aDst = b;
+    }
+
+void CUiWatchInfo::ResetL(const CUiItem& aItem)
+    {
+    CUiItem* it = aItem.CloneL();
+    delete iItem;
+    iItem = it;
+    SetL(iViews, KNullDesC);
+    SetL(iAge, KNullDesC);
+    SetL(iChannel, *it->iArtist);
+    SetL(iSubs, KNullDesC);
+    SetL(iLikes, KNullDesC);
+    SetL(iDesc, KNullDesC);
+    if (it->iAvatar) Set8L(iAvatar, *it->iAvatar);
+    else Set8L(iAvatar, KNullDesC8);
+    Set8L(iChannelId, KNullDesC8);
+    iLike = 0;
+    iSubscribed = -1;
+    iLoaded = EFalse;
+    iNextLoading = ETrue;
+    }

@@ -135,7 +135,9 @@ enum TUiActType
     EActSort,          // track list sort chip (arg = TUiSort)
     EActSelect,        // arg 0: select mode on/off, 1: select all / none
     EActSelRow,        // select mode: toggle a row (arg = index in the page's own list)
-    EActBulk           // arg = TUiBulk on the selected songs, KBulkAll: download every song
+    EActBulk,          // arg = TUiBulk on the selected songs, KBulkAll: download every song
+    EActWatchBtn,      // watch screen: arg = TUiWatchBtn
+    EActWatchOpen      // watch screen: play up next arg (index)
     };
 
 class TUiAction

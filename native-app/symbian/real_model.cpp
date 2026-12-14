@@ -102,7 +102,9 @@ CRealModel::~CRealModel()
     {
     if (iPlayer) iPlayer->SetKeyTarget(NULL);
     if (iVideo) iVideo->Hide();
+    if (iHost) iHost->HostWatch(NULL);
     delete iVideo;
+    delete iWatchInfo;
     delete iWatch;          // before the service: they cancel their requests on its hub
     delete iDl;
     delete iVideoItem;
@@ -651,7 +653,7 @@ void CRealModel::QueueReady(TInt aReq, const yt::Vec<yt::Item>& aItems)
     {
     if (aReq != iNextReq) return;
     iNextReq = 0;
-    if (iNextMode == ENextVideo) { TRAP_IGNORE(SetVideoNextL(aItems)); return; }
+    if (iNextMode == ENextVideo) { TRAP_IGNORE(SetVideoNextL(aItems)); WatchInfo(); return; }
     RQItemArray q;
     for (size_t i = 0; i < aItems.size(); i++)
         {
@@ -778,6 +780,10 @@ void CRealModel::ActionDone(TInt /*aReq*/, TReqKind aKind, TBool aOk, const yt::
         else t.Copy(aOk ? _L("Added to the playlist") : _L("Not added to the playlist"));
         Toast(t);
         }
+    else if (aKind == EReqSubscribe)
+        {
+        if (!aOk) SubscribeDone(EFalse);
+        }
     else if (aKind == EReqPlaylistCreate)
         {
         iHavePlaylists = EFalse;
@@ -824,6 +830,7 @@ void CRealModel::ServiceError(TInt aReq, TReqKind aKind, const TDesC& aMsg)
     else if (aReq == iNextReq)
         {
         iNextReq = 0;
+        if (iNextMode == ENextVideo) { WatchInfo(); return; }   // "Nothing up next"
         if (iNextMode != ENextPlay) return;       // radio / autoplay: quietly
         t.Copy(_L("Could not load: "));
         }
@@ -840,6 +847,7 @@ void CRealModel::ServiceError(TInt aReq, TReqKind aKind, const TDesC& aMsg)
         t.Copy(_L("Sign-in: "));
         }
     else if (aKind == EReqRate) t.Copy(_L("Not saved on the account: "));
+    else if (aKind == EReqSubscribe) { SubscribeDone(EFalse); return; }
     else if (aKind == EReqPlaylistAdd) t.Copy(_L("Not added: "));
     else if (aKind == EReqPlaylistCreate) t.Copy(_L("Could not make it: "));
     else return;                                  // suggestions etc.
@@ -2347,6 +2355,8 @@ TBool CRealModel::UiAction(TInt aAct, TInt aArg, const CUiItem* aItem)
         iChip = iChip == aArg ? -1 : aArg;
         LoadHome();
         break;
+    case EActWatchBtn: TRAP(err, WatchBtnL(aArg)); break;
+    case EActWatchOpen: TRAP(err, WatchOpenL(aArg)); break;
     default:
         return EFalse;
         }

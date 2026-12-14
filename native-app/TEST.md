@@ -1,6 +1,6 @@
 # RetroTube phone test list (Nokia 808, Belle)
 
-Version under test: see `RT_VERSION` in `symbian/app.hrh` (this list: 0.3.0).
+Version under test: see `RT_VERSION` in `symbian/app.hrh` (this list: 0.4.0).
 Every run writes `E:\retrotube_log.txt` from its first line. After a test, copy that file
 to the PC (or send its last 200 lines) together with the test number and what you saw.
 
@@ -10,7 +10,8 @@ Mark each line: OK / FAIL (what happened) / SKIP.
 1. Copy `dist/RetroTube-Native-<version>.sis` to `E:\Install\` (move older RetroTube
    installers to `E:\Install\old\`). Install it to E: (Mass memory).
    Expect: installs without a certificate error (Open4All), the new icon in the menu (a red
-   rounded screen with a white play button and two small antennas).
+   rounded screen with a white play button and two small antennas), not the green RetroYTM
+   record. If the old icon still shows, restart the phone once and note it.
 2. Start it. Expect: the app opens on Home in portrait, the log file exists.
 3. If it asks for an access point, pick your WLAN or packet data one.
    Expect: it remembers the choice on the next start (`E:\retrotube_iap.txt`).
@@ -58,6 +59,27 @@ Mark each line: OK / FAIL (what happened) / SKIP.
     responsive, and a seek to the middle works.
 13. A live stream. Expect: "Live streams are not supported yet", no crash.
 
+## 2b. Watch screen (0.4.0, like the Android app)
+1. Tap a video. Expect: the video on top (portrait), then the title in bold, "views  age
+   ...more", the channel row (round picture, name, subscriber count, white Subscribe button),
+   a row of round grey buttons, a Comments box, then "Up next" with an Autoplay switch and the
+   next videos as big cards. While it loads, the video area shows the thumbnail.
+2. Tap the title. Expect: the description opens under it; tap again closes it.
+3. Swipe the button row sideways. Expect: it scrolls (Like | Dislike, Download, Background
+   play, Save, Quality, Sleep timer). Swipe the list up and down while the video plays:
+   smooth, and the video keeps playing.
+4. Tap the video. Expect: thin bars at the top (down arrow, three dots) and bottom (play,
+   next, time, full screen corners) and a red line along the bottom with a dot; they hide
+   after about 4 s while playing. Double tap the left or right side: it jumps 10 s back or on.
+5. Tap an Up next card. Expect: that video plays; the list below changes to its related videos.
+   The three dots on a card open its menu (background play, download, add to playlist).
+6. Tap the channel row (not the button). Expect: the channel page opens.
+7. Autoplay switch: turn it off and let a video end. Expect: the next one does not start.
+8. Download, Background play, Quality, Sleep timer, Comments buttons: each does what the old
+   menu did (the three dots at the top still have the menu).
+9. Landscape (full screen corners): thin top bar with the title, a seek line above the bottom
+   buttons; Back returns to portrait.
+
 ## 3. Video menu (the three dots)
 1. Quality: pick 480p. Expect: it downloads again at 480p and resumes near the same spot;
    the label shows 480p. Pick 720p once (note whether the phone plays it smoothly).
@@ -79,8 +101,11 @@ Mark each line: OK / FAIL (what happened) / SKIP.
 3. You tab: History, Watch later, Liked videos, Your playlists, Channels each open a list
    (16:9 rows). You and Settings show no music sections (no "Sound only", "Music on this phone",
    ListenBrainz or music folders).
-4. Like a video from the video menu, then check on youtube.com that it is liked.
-   Remove the like again.
+4. Like a video with the thumb button under it (it fills in), then check on youtube.com that
+   it is liked. Tap it again to remove the like.
+4b. Subscribe to a channel from the watch screen. Expect: the button turns grey
+   "Subscribed" with a bell; youtube.com shows the subscription. Tap again: Subscribe again.
+   Signed out, the button says how to sign in.
 5. Restart the app. Expect: still signed in.
 
 ## 5. Robustness

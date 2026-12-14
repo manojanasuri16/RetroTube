@@ -122,7 +122,7 @@ TInt CService::SlotOf(TInt aKind)
     switch (aKind) {
     case EReqHomeMore: return EReqHome;
     case EReqSearchMore: return EReqSearch;
-    case EReqRate: case EReqPlaylistAdd: case EReqPlaylistCreate: return 0;   // mutations never supersede
+    case EReqRate: case EReqPlaylistAdd: case EReqPlaylistCreate: case EReqSubscribe: return 0;   // mutations never supersede
     default: return aKind;
     }
 }
@@ -298,6 +298,15 @@ TInt CService::Rate(const TDesC8& aVideoId, TRating aRating)
     return Submit(j, EFalse);
 }
 
+TInt CService::Subscribe(const TDesC8& aChannelId, TBool aOn)
+{
+    NEWJOB(EReqSubscribe);
+    j->iA = tc::Str8(aChannelId);
+    j->iN = aOn ? 1 : 0;
+    if (!SignedIn()) { j->iStage = -1; j->iErr = "Sign in first"; }
+    return Submit(j, EFalse);
+}
+
 TInt CService::AddToPlaylist(const TDesC8& aPlaylistId, const TDesC8& aVideoId)
 {
     NEWJOB(EReqPlaylistAdd);
@@ -400,6 +409,7 @@ void CService::SendJob(TJob* j)
         break; }
     case EReqAccount: SendPart(j, yt::AccountRequest(m), 0); break;
     case EReqRate: SendPart(j, yt::VLikeRequest(s, j->iA, j->iN), 0); break;
+    case EReqSubscribe: SendPart(j, yt::VSubscribeRequest(s, j->iA, j->iN != 0), 0); break;
     case EReqPlaylistAdd: SendPart(j, yt::PlaylistAddRequest(m, j->iA, j->iB), 0); break;
     case EReqPlaylistCreate: SendPart(j, yt::PlaylistCreateRequest(m, j->iA, j->iB), 0); break;
     default: break;
@@ -527,6 +537,14 @@ void CService::Deliver(TJob* j, TInt /*aPart*/, const yt::Str& aBody)
         iLastWatch = vid;               // the video screen's like / dislike reads these
         iLastLikeStatus = w.likeStatus;
         iLastLikes = w.likes;
+        iLastViews = w.shortViews.empty() ? w.views : w.shortViews;
+        iLastAge = w.age.empty() ? w.date : w.age;
+        iLastChannel = w.channel;
+        iLastChannelId = w.channelId;
+        iLastChannelThumb = w.channelThumb;
+        iLastSubs = w.subs;
+        iLastDesc = w.description;
+        iLastSubscribed = w.subscribed;
         yt::Vec<yt::Item> items;
         yt::Item first;
         first.kind = yt::KVideo;
@@ -597,9 +615,9 @@ void CService::Deliver(TJob* j, TInt /*aPart*/, const yt::Str& aBody)
             iObs.AccountReady(req, EFalse, iAccount);
         }
         return; }
-    case EReqRate: case EReqPlaylistAdd: {
+    case EReqRate: case EReqPlaylistAdd: case EReqSubscribe: {
         TReqKind k = (TReqKind)j->iKind;
-        TBool ok = j->iKind == EReqRate ? yt::ParseOk(aBody) : yt::ParsePlaylistEdit(aBody);
+        TBool ok = j->iKind != EReqPlaylistAdd ? yt::ParseOk(aBody) : yt::ParsePlaylistEdit(aBody);
         Drop(j);
         iObs.ActionDone(req, k, ok, yt::Str());
         return; }

@@ -16,7 +16,7 @@ RESOURCE EIK_APP_INFO
 RESOURCE LOCALISABLE_APP_INFO r_rytmn_localisable_app_info
     {
     short_caption = "RetroTube";
-    caption_and_icon = CAPTION_AND_ICON_INFO { caption = "RetroTube"; number_of_icons = 1; icon_file = "\\resource\\apps\\retrotube_aif.mif"; };
+    caption_and_icon = CAPTION_AND_ICON_INFO { caption = "RetroTube"; number_of_icons = 1; icon_file = "\\resource\\apps\\retrotube_icon.mif"; };
     }
 
 RESOURCE DIALOG r_rytmn_query
