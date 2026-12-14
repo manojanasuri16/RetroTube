@@ -928,7 +928,7 @@ void CPlayer::SegmentDone(TInt aTag, TInt aErr, const TDesC8& aAdts)
         f.Close();
     }
     if (e != KErrNone) {
-        FailDl(d, _L("cannot write the song file"));
+        FailDl(d, _L("cannot write the file"));
         return;
     }
     d->iFrames += frames;

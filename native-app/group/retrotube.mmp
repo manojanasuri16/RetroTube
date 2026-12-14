@@ -8,7 +8,7 @@ SECUREID        0xE7A3D509
 VENDORID        0
 CAPABILITY      NetworkServices LocalServices ReadUserData WriteUserData UserEnvironment ReadDeviceData SwEvent
 EPOCSTACKSIZE   0x10000
-EPOCHEAPSIZE    0x40000 0x1000000
+EPOCHEAPSIZE    0x40000 0x3000000
 
 MACRO           YT_OWN_CONTAINERS
 MACRO           RYTMN_NO_STL

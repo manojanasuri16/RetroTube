@@ -5,6 +5,7 @@
 #include "ui_page.h"
 #include "textconv.h"
 #include "log.h"
+#include "id3.h"
 
 static const TInt KQualityCap = 720;
 static const TInt EKeyVideosList = 0x7e01;  // list key of the downloaded videos page (beside real_model.cpp's keys)        // the quality picker offers up to this
@@ -42,6 +43,17 @@ void CRealModel::PlayVideoL(const RPointerArray<CUiItem>& aItems, TInt aIndex)
     WatchL(*aItems[aIndex], 0);
 }
 
+// from the background player: watch this one video (up next from its related videos);
+// the sound-only player stays paused
+void CRealModel::WatchOneL(const CUiItem& aItem, TInt aStartMs)
+{
+    if (yt::IsLocalId(tc::Str8(*aItem.iId))) { Toast(_L("This file has no video")); return; }
+    iVideoNext.ResetAndDestroy();
+    iVideoNextList = EFalse;
+    WatchL(aItem, aStartMs);
+    iVideoWasPlayingAudio = EFalse;
+}
+
 void CRealModel::WatchL(const CUiItem& aItem, TInt aStartMs)
 {
     CUiItem* it = aItem.CloneL();
@@ -63,7 +75,7 @@ void CRealModel::WatchL(const CUiItem& aItem, TInt aStartMs)
     iVideo->SetQualityLabel(q);
     iVideo->SetProgress(_L("Getting the video"), 0);
     if (iWatch->Busy()) iWatch->Cancel();
-    TInt err = iWatch->Start(*it->iId, iSvc->Settings().iVideoHeight, EFalse);
+    TInt err = iWatch->Start(*it->iId, iSvc->Settings().iVideoHeight, EFalse, aStartMs);
     LogF("watch: start %d", err);
     if (err != KErrNone) {
         TBuf<64> m;
@@ -100,6 +112,7 @@ void CRealModel::FetchProgress(TInt aStage, TInt aPermille)
     if (!iVideo || !iVideo->Shown()) return;
     TBuf<48> t;
     if (aStage == EFetchResolve) t.Copy(_L("Finding the stream"));
+    else if (iWatch->Streaming()) t.Format(_L("Loading  %d%%"), Min(100, aPermille / 10));
     else if (aStage == EFetchJoin) t.Copy(_L("Joining picture and sound"));
     else {
         TInt h = iWatch->Height();
@@ -119,6 +132,7 @@ void CRealModel::FetchDone(TInt aErr, const TDesC& aPath, const TDesC& aMsg)
     TBuf<16> q;
     q.Format(_L("%dp"), iWatch->Height() ? iWatch->Height() : iSvc->Settings().iVideoHeight);
     iVideo->SetQualityLabel(q);
+    iVideo->SetWindow(0, 0, ETrue, EFalse);         // a whole file on the card
     TRAPD(err, iVideo->OpenL(aPath, iVideoResumeMs));
     if (err != KErrNone) {
         TBuf<64> m;
@@ -127,12 +141,44 @@ void CRealModel::FetchDone(TInt aErr, const TDesC& aPath, const TDesC& aMsg)
     }
 }
 
+// streaming: a window of the video is ready (the first, the next, or after a seek)
+void CRealModel::FetchWindow(const TDesC& aPath, TInt aStartMs, TInt aOffsetMs, TInt aTotalMs, TBool aLast)
+{
+    if (!iVideo || !iVideo->Shown()) return;
+    TBuf<16> q;
+    q.Format(_L("%dp"), iWatch->Height() ? iWatch->Height() : iSvc->Settings().iVideoHeight);
+    iVideo->SetQualityLabel(q);
+    iVideo->SetWindow(aStartMs, aTotalMs, aLast, ETrue);
+    TRAPD(err, iVideo->OpenL(aPath, aOffsetMs));
+    if (err != KErrNone) {
+        TBuf<64> m;
+        m.Format(_L("The phone cannot open the video (%d)"), err);
+        iVideo->SetMessage(m);
+    }
+}
+
+void CRealModel::VideoWindowEnded()
+{
+    if (iWatch->Streaming()) { iWatch->NextWindow(); return; }
+    // the download stopped with an error while this piece played: say so; a seek starts it again
+    if (iVideo && iVideo->Shown()) iVideo->SetMessage(_L("The video stopped loading. Drag the bar to try again"));
+}
+
+void CRealModel::VideoSeek(TInt aMs)
+{
+    if (iWatch->Streaming()) { iWatch->SeekStream(aMs); return; }
+    // the stream stopped (an error): start the video again from there
+    if (iVideoItem) TRAP_IGNORE(WatchL(*iVideoItem, aMs));
+}
+
+void CRealModel::VideoPosition(TInt aMs) { iWatch->SetPlayPos(aMs); }
+
 // ------------------------------------------------------------------ the screen's buttons
 void CRealModel::LeaveVideo()
 {
+    if (iVideo) iVideo->Hide();             // first: the player lets go of the window file
     if (iWatch->Busy()) iWatch->Cancel();
     if (iNextReq && iNextMode == ENextVideo) { iSvc->Cancel(iNextReq); iNextReq = 0; }
-    if (iVideo) iVideo->Hide();
     iPlayer->SetKeyTarget(NULL);
     iPlayer->StartVolumeKeys();         // the audio player's target again
     // backed out before the video started: the music goes on
@@ -200,7 +246,7 @@ void CRealModel::VideoMenuL()
     TBuf<40> q;
     q.Format(_L("Quality (%dp)"), iWatch->Height() ? iWatch->Height() : iSvc->Settings().iVideoHeight);
     o->AppendL(q); map[n++] = EQ;
-    o->AppendL(_L("Listen (sound only)")); map[n++] = EListen;
+    o->AppendL(_L("Play in the background (sound only)")); map[n++] = EListen;
     o->AppendL(VideoSaved(*it) ? _L("Downloaded") : _L("Download video")); map[n++] = EDl;
     if (iSvc->SignedIn()) {
         TBool same = tc::Ptr8(iSvc->iLastWatch) == *it->iId;
@@ -275,7 +321,7 @@ void CRealModel::ListenL(const CUiItem& aItem)
     LeaveVideo();
     PlayRadioL(*c);
     CleanupStack::PopAndDestroy(c);
-    Toast(_L("Playing the sound only"));
+    Toast(_L("Playing in the background"));
 }
 
 void CRealModel::RateVideo(const CUiItem& aItem, TInt aRating)
@@ -307,18 +353,14 @@ void CRealModel::VideoItemMenuL(const CUiItem& aIt)
 {
     CDesCArrayFlat* o = new (ELeave) CDesCArrayFlat(8);
     CleanupStack::PushL(o);
-    enum { EWatch = 0, EListen, ENextQ, EQueue, EDl, EComments, EPlaylist };
+    enum { EWatch = 0, EListen, EDl, EComments, EPlaylist };
     o->AppendL(_L("Watch"));
-    o->AppendL(_L("Listen (sound only)"));
-    o->AppendL(_L("Listen next"));
-    o->AppendL(_L("Add to listening queue"));
+    o->AppendL(_L("Play in the background"));
     o->AppendL(VideoSaved(aIt) ? _L("Downloaded") : _L("Download video"));
     o->AppendL(_L("Comments"));
     o->AppendL(_L("Add to playlist..."));
     TInt i = Choose(*aIt.iTitle, *o);
     CleanupStack::PopAndDestroy(o);
-    TQItem q;
-    ToQ(aIt, q);
     switch (i) {
     case EWatch: {
         RPointerArray<CUiItem> one;
@@ -328,8 +370,6 @@ void CRealModel::VideoItemMenuL(const CUiItem& aIt)
         CleanupStack::PopAndDestroy(&one);
         break; }
     case EListen: PlayRadioL(aIt); break;
-    case ENextQ: iPlayer->AddNextL(q); Toast(_L("Plays next")); break;
-    case EQueue: iPlayer->AddLastL(q); Toast(_L("Added to the queue")); break;
     case EDl: if (!VideoSaved(aIt)) DownloadVideo(aIt); break;
     case EComments: OpenCommentsL(aIt); break;
     case EPlaylist: AddToPlaylistL(aIt); break;

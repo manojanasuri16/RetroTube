@@ -247,8 +247,8 @@ void CUiPlayer::PaintContent(TUiPainter& aP, TInt aY0, TInt aY1)
             TInt st = iRowArg[r];
             TPtrC t;
             if (iTab == ENowLyrics)
-                t.Set(st == ELoadBusy || st == ELoadNone ? _L("Loading lyrics...") :
-                      st == ELoadError ? _L("Could not load lyrics") : _L("No lyrics for this song"));
+                t.Set(st == ELoadBusy || st == ELoadNone ? _L("Loading the description...") :
+                      st == ELoadError ? _L("Could not load the description") : _L("No description"));
             else
                 t.Set(st == ELoadBusy || st == ELoadNone ? _L("Loading...") : _L("Nothing related found"));
             aP.Text(iView.U(24), y + iView.U(20), t, dim, iView.U(16));
@@ -291,7 +291,7 @@ void CUiPlayer::RenderStaticL()
             p.RRect(ax - k + iView.U(2), ay + k * 2, ax + a + k - iView.U(2), ay + a + k * 2, iView.U(8), c);
             }
         if (it) iView.Art(p, it, ax, ay, a);
-        else { p.RRect(ax, ay, ax + a, ay + a, iView.U(4), KUiCard2); p.Icon(EIcNote, ax + a / 2, ay + a / 2, a / 2, KUiDim); }
+        else { p.RRect(ax, ay, ax + a, ay + a, iView.U(4), KUiCard2); p.Icon(EIcVideo, ax + a / 2, ay + a / 2, a / 2, KUiDim); }
         TInt y = ay + a + iView.U(20);
         TUint32 bgc = Grad(y);
         TInt tw = w - iView.U(48) - iView.U(100);
@@ -343,17 +343,12 @@ void CUiPlayer::RenderStaticL()
         iView.PlayButton(p, cx, iCtrlY, iView.U(56), ETrue, KUiFg, 0x111111);
         p.Icon(EIcPrev, cx - iView.U(72), iCtrlY, iView.U(26), KUiFg);
         p.Icon(EIcNext, cx + iView.U(72), iCtrlY, iView.U(26), KUiFg);
-        if (iTab == ENowLyrics)
-            {
-            _LIT(KSrc, "Lyrics from LRCLIB");
-            p.TextCentre(cx, h - iView.U(52) - iView.U(16), KSrc, UiBlend(Grad(h - iView.U(60)), KUiFg, 600), iView.U(11));
-            }
         }
-    // tabs UP NEXT / LYRICS / RELATED
+    // tabs UP NEXT / DETAILS (the video's description) / RELATED
     TInt ty = h - iView.U(52);
     for (TInt i = 0; i < 3; i++)
         {
-        _LIT(KQ, "UP NEXT"); _LIT(KL, "LYRICS"); _LIT(KR, "RELATED");
+        _LIT(KQ, "UP NEXT"); _LIT(KL, "DETAILS"); _LIT(KR, "RELATED");
         const TDesC& label = i == 0 ? KQ() : (i == 1 ? KL() : KR());
         TInt x1 = w * i / 3, x2 = w * (i + 1) / 3;
         TBool on = iTab == i + 1;

@@ -36,7 +36,8 @@ struct Mp4Sample {
     U32 duration;     // in the track's timescale
     int cts;          // composition offset (may be negative in the source)
     bool sync;
-    Mp4Sample() : pos(0), size(0), duration(0), cts(0), sync(true) {}
+    U64 dts;          // decode time in the track's timescale (from tfdt when the file has it)
+    Mp4Sample() : pos(0), size(0), duration(0), cts(0), sync(true), dts(0) {}
 };
 
 struct Mp4Track {
@@ -57,7 +58,54 @@ struct Mp4Track {
 // Reads a fragmented MP4 with one track (as YouTube's adaptive streams are). Also takes a file
 // that ends early (a download in progress): it keeps the fragments that are complete.
 // false with err set when the file is not a usable fragmented MP4.
-bool Mp4ReadFragmented(Mp4Source& src, Mp4Track& out, Str& err);
+// dataShift: the file holds the source's head, then the source from a later offset on (a
+// stream restarted after a seek); an absolute base_data_offset in a tfhd is moved back by it.
+bool Mp4ReadFragmented(Mp4Source& src, Mp4Track& out, Str& err, U64 dataShift = 0);
+
+// ------------------------------------------------------------------ streaming helpers
+// The segment index (sidx) after the moov: where each fragment starts and its time.
+struct Mp4IndexRef {
+    U64 offset;       // file offset of the fragment's moof
+    U32 size;         // bytes of the fragment (moof + mdat)
+    U64 time;         // earliest presentation time, in timescale
+    U32 duration;
+    Mp4IndexRef() : offset(0), size(0), time(0), duration(0) {}
+};
+struct Mp4Index {
+    U32 timescale;
+    U64 headEnd;      // bytes before the first fragment (ftyp, moov, sidx): the stream's head
+    Vec<Mp4IndexRef> refs;
+    Mp4Index() : timescale(0), headEnd(0) {}
+    size_t Find(U64 ms) const;      // the fragment that holds ms (the last one starting at or before it)
+    U64 TotalMs() const;
+};
+// Needs the head of the file (a first download piece is enough). false: no sidx.
+bool Mp4ReadIndex(Mp4Source& src, Mp4Index& out, Str& err);
+
+// Presentation time of sample i in ms (its edit applied, never below 0).
+U64 Mp4SampleMs(const Mp4Track& t, size_t i);
+// Time in ms where the samples read so far end.
+U64 Mp4EndMs(const Mp4Track& t);
+// The last sync sample at or before ms (0 when there is none).
+size_t Mp4SyncAtOrBefore(const Mp4Track& v, U64 ms);
+// A copy of t with samples [first, first + count). A slice that does not start at sample 0
+// gets an edit that starts its presentation at its first sample (a video slice starts at a
+// sync sample); its sample positions still point into t's file.
+void Mp4Slice(const Mp4Track& t, size_t first, size_t count, Mp4Track& out);
+
+// One playable piece of a stream: video [v0, v0+vn) and audio [a0, a0+an), as its own MP4.
+struct Mp4Window {
+    size_t v0, vn, a0, an;
+    U64 startMs, endMs;     // presentation time of the stream it covers
+    bool last;              // reaches the end of both tracks
+    Mp4Window() : v0(0), vn(0), a0(0), an(0), startMs(0), endMs(0), last(false) {}
+};
+// Plans the window that starts at video sample vFrom (a sync sample) with what has been read
+// so far: it ends at the last keyframe before which both tracks are complete. allDone: both
+// tracks are read to the end, so the window takes everything left. false when it would hold
+// less than minMs (and it is not the end).
+bool Mp4PlanWindow(const Mp4Track& v, const Mp4Track& a, size_t vFrom, bool allDone, U64 minMs,
+                   Mp4Window& w);
 
 class Mp4Muxer {
 public:

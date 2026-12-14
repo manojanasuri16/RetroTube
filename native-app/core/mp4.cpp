@@ -157,7 +157,7 @@ static bool IsSync(U32 flags) { return !(flags & 0x10000); }   // sample_is_non_
 // One moof (payload in memory, starting at file offset moofPos); appends samples.
 // fileSize limits samples to bytes that are really there (a download in progress).
 static bool ParseMoof(const Str& moof, U64 moofPos, U64 fileSize, const TrexDefaults& trex,
-                      Mp4Track& t, Str& err) {
+                      Mp4Track& t, Str& err, U64 dataShift) {
     const unsigned char* p = (const unsigned char*)moof.data() + 8;   // skip the moof header
     const unsigned char* end = (const unsigned char*)moof.data() + moof.size();
     BoxRef traf;
@@ -172,12 +172,17 @@ static bool ParseMoof(const Str& moof, U64 moofPos, U64 fileSize, const TrexDefa
         U64 need = 8 + ((tf & 1) ? 8 : 0) + ((tf & 2) ? 4 : 0) + ((tf & 8) ? 4 : 0) +
                    ((tf & 0x10) ? 4 : 0) + ((tf & 0x20) ? 4 : 0);
         if (tfhd.size < need) { err = "short tfhd"; return false; }
-        if (tf & 1) { base = Be64(q); q += 8; }
+        if (tf & 1) { base = Be64(q) - dataShift; q += 8; }
         if (tf & 2) q += 4;
         if (tf & 8) { dDur = Be32(q); q += 4; }
         if (tf & 0x10) { dSize = Be32(q); q += 4; }
         if (tf & 0x20) { dFlags = Be32(q); q += 4; }
         U64 next = base;               // where data goes on when a trun has no data offset
+        // decode time: the fragment's tfdt, else on from the last sample
+        U64 dts = t.samples.empty() ? 0 : t.samples.back().dts + t.samples.back().duration;
+        BoxRef tfdt;
+        if (FindChild(traf.p, traf.size, "tfdt", tfdt) && tfdt.size >= 8)
+            dts = tfdt.p[0] == 1 && tfdt.size >= 12 ? Be64(tfdt.p + 4) : Be32(tfdt.p + 4);
         const unsigned char* r = traf.p;
         const unsigned char* rend = traf.p + traf.size;
         BoxRef trun;
@@ -216,9 +221,11 @@ static bool ParseMoof(const Str& moof, U64 moofPos, U64 fileSize, const TrexDefa
                 if (fl & 0x800) { U32 c = Be32(s); s += 4; m.cts = ver ? (int)c : (int)(c & 0x7FFFFFFF); }
                 m.sync = t.video ? IsSync(flags) : true;
                 m.pos = pos;
+                m.dts = dts;
                 pos += m.size;
                 if (pos > fileSize) return true;          // cut off here: keep what is complete
                 t.samples.push_back(m);
+                dts += m.duration;
             }
             next = pos;
         }
@@ -226,7 +233,7 @@ static bool ParseMoof(const Str& moof, U64 moofPos, U64 fileSize, const TrexDefa
     return true;
 }
 
-bool Mp4ReadFragmented(Mp4Source& src, Mp4Track& out, Str& err) {
+bool Mp4ReadFragmented(Mp4Source& src, Mp4Track& out, Str& err, U64 dataShift) {
     U64 fsize = src.Size(), pos = 0;
     TrexDefaults trex;
     bool haveMoov = false, sawMoof = false;
@@ -247,7 +254,7 @@ bool Mp4ReadFragmented(Mp4Source& src, Mp4Track& out, Str& err) {
                 if (!haveMoov) { err = "moof before moov"; return false; }
                 sawMoof = true;
                 if (hdr != 8) { err = "large moof"; return false; }
-                if (!ParseMoof(box, pos, fsize, trex, out, err)) return false;
+                if (!ParseMoof(box, pos, fsize, trex, out, err, dataShift)) return false;
             }
         }
         pos += size;
@@ -587,6 +594,170 @@ bool Mp4Mux(Mp4Source& vsrc, Mp4Source& asrc, Mp4Sink& out, Str& err) {
     int r;
     while ((r = m.Step(1 << 20, err)) > 0) {}
     return r == 0;
+}
+
+// ------------------------------------------------------------------ streaming helpers
+size_t Mp4Index::Find(U64 ms) const {
+    size_t k = 0;
+    for (size_t i = 0; i < refs.size(); i++) {
+        if (timescale && refs[i].time * 1000 / timescale <= ms) k = i;
+        else break;
+    }
+    return k;
+}
+
+U64 Mp4Index::TotalMs() const {
+    if (refs.empty() || !timescale) return 0;
+    const Mp4IndexRef& r = refs.back();
+    return (r.time + r.duration) * 1000 / timescale;
+}
+
+bool Mp4ReadIndex(Mp4Source& src, Mp4Index& out, Str& err) {
+    U64 fsize = src.Size(), pos = 0;
+    char type[5];
+    U64 size;
+    U32 hdr;
+    out.refs.clear();
+    while (ReadTop(src, pos, fsize, type, size, hdr)) {
+        if (!strcmp(type, "moof")) break;
+        if (!strcmp(type, "sidx")) {
+            if (size > 4 * 1024 * 1024 || pos + size > fsize) { err = "sidx cut off"; return false; }
+            Str box((size_t)size, '\0');
+            if (!src.ReadAt(pos, &box[0], (size_t)size)) { err = "read failed"; return false; }
+            const unsigned char* p = (const unsigned char*)box.data() + hdr;
+            const unsigned char* end = (const unsigned char*)box.data() + box.size();
+            if (end - p < 12) { err = "short sidx"; return false; }
+            U32 ver = p[0];
+            out.timescale = Be32(p + 8);
+            p += 12;
+            U64 ept, first;
+            if (ver == 0) {
+                if (end - p < 8) { err = "short sidx"; return false; }
+                ept = Be32(p); first = Be32(p + 4); p += 8;
+            } else {
+                if (end - p < 16) { err = "short sidx"; return false; }
+                ept = Be64(p); first = Be64(p + 8); p += 16;
+            }
+            if (end - p < 4) { err = "short sidx"; return false; }
+            U32 count = ((U32)p[2] << 8) | p[3];
+            p += 4;
+            if ((U64)(end - p) < (U64)count * 12) { err = "short sidx"; return false; }
+            U64 off = pos + size + first, t = ept;
+            out.headEnd = off;
+            for (U32 i = 0; i < count; i++, p += 12) {
+                Mp4IndexRef r;
+                r.size = Be32(p) & 0x7FFFFFFF;
+                r.duration = Be32(p + 4);
+                r.offset = off;
+                r.time = t;
+                if (Be32(p) & 0x80000000u) { err = "nested sidx"; return false; }
+                out.refs.push_back(r);
+                off += r.size;
+                t += r.duration;
+            }
+            if (!out.timescale || out.refs.empty()) { err = "empty sidx"; return false; }
+            return true;
+        }
+        pos += size;
+    }
+    err = "no sidx";
+    return false;
+}
+
+U64 Mp4SampleMs(const Mp4Track& t, size_t i) {
+    if (i >= t.samples.size() || !t.timescale) return 0;
+    const Mp4Sample& s = t.samples[i];
+    long long v = (long long)s.dts + s.cts - (t.hasEdit ? t.editMediaTime : 0);
+    if (v < 0) v = 0;
+    return (U64)v * 1000 / t.timescale;
+}
+
+U64 Mp4EndMs(const Mp4Track& t) {
+    if (t.samples.empty() || !t.timescale) return 0;
+    const Mp4Sample& s = t.samples.back();
+    long long v = (long long)(s.dts + s.duration) - (t.hasEdit ? t.editMediaTime : 0);
+    if (v < 0) v = 0;
+    return (U64)v * 1000 / t.timescale;
+}
+
+size_t Mp4SyncAtOrBefore(const Mp4Track& v, U64 ms) {
+    size_t k = 0;
+    for (size_t i = 0; i < v.samples.size(); i++) {
+        if (!v.samples[i].sync) continue;
+        if (Mp4SampleMs(v, i) <= ms) k = i;
+        else if (v.samples[i].dts * 1000 / (v.timescale ? v.timescale : 1) > ms + 2000) break;
+    }
+    return k;
+}
+
+void Mp4Slice(const Mp4Track& t, size_t first, size_t count, Mp4Track& out) {
+    out.trackId = t.trackId;
+    out.timescale = t.timescale;
+    out.video = t.video;
+    out.width = t.width;
+    out.height = t.height;
+    out.stsd = t.stsd;
+    out.lang = t.lang;
+    out.hasEdit = t.hasEdit;
+    out.editMediaTime = t.editMediaTime;
+    out.samples.clear();
+    if (first > t.samples.size()) first = t.samples.size();
+    if (count > t.samples.size() - first) count = t.samples.size() - first;
+    for (size_t i = 0; i < count; i++) out.samples.push_back(t.samples[first + i]);
+    if (count > 0 && (first > 0 || t.samples[0].dts > 0)) {   // not the stream's very start
+        // the slice's media time starts at 0 with its first sample: a video slice starts its
+        // presentation at that (sync) sample's composition time, audio at once
+        out.hasEdit = t.video;
+        out.editMediaTime = t.video ? t.samples[first].cts : 0;
+    }
+    // decode times restart at 0 in the written file; keep them relative for clarity
+    U64 d0 = count ? out.samples[0].dts : 0;
+    for (size_t i = 0; i < out.samples.size(); i++) out.samples[i].dts -= d0;
+}
+
+// the first audio frame whose middle is at or after ms
+static size_t AudioAt(const Mp4Track& a, U64 ms) {
+    size_t k = 0;
+    while (k < a.samples.size()) {
+        U64 st = Mp4SampleMs(a, k);
+        U64 dur = a.timescale ? (U64)a.samples[k].duration * 1000 / a.timescale : 0;
+        if (st + dur / 2 >= ms) break;
+        k++;
+    }
+    return k;
+}
+
+bool Mp4PlanWindow(const Mp4Track& v, const Mp4Track& a, size_t vFrom, bool allDone, U64 minMs,
+                   Mp4Window& w) {
+    size_t nv = v.samples.size(), na = a.samples.size();
+    if (vFrom >= nv) return false;
+    w = Mp4Window();
+    w.v0 = vFrom;
+    // the video's very first window keeps the file's own start (a restarted stream does not)
+    bool atStart = vFrom == 0 && v.samples[0].dts == 0;
+    w.startMs = atStart ? 0 : Mp4SampleMs(v, vFrom);
+    size_t end = nv;           // first video sample after the window
+    if (!allDone) {
+        U64 aEnd = Mp4EndMs(a);
+        end = 0;
+        for (size_t i = vFrom + 1; i < nv; i++) {
+            if (!v.samples[i].sync) continue;
+            if (Mp4SampleMs(v, i) > aEnd) break;
+            end = i;
+        }
+        if (!end) return false;
+    }
+    w.vn = end - vFrom;
+    w.endMs = end < nv ? Mp4SampleMs(v, end) : (Mp4EndMs(v) > Mp4EndMs(a) ? Mp4EndMs(v) : Mp4EndMs(a));
+    w.last = allDone;
+    if (!allDone && w.endMs < w.startMs + minMs) return false;
+    // audio: frames from the one whose middle is at or after the start, to the same point at the end
+    size_t a0 = atStart ? 0 : AudioAt(a, w.startMs);
+    size_t a1 = allDone ? na : AudioAt(a, w.endMs);
+    if (a1 < a0) a1 = a0;
+    w.a0 = a0;
+    w.an = a1 - a0;
+    return true;
 }
 
 } // namespace yt

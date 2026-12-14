@@ -28,7 +28,9 @@ const TInt KStartSecs = 20;        // RConnection::Start cap (worker thread)
 const TInt KOfflineBackoffSecs = 60; // after a failed start, fail fast for this long
 const TInt KWorkerStack = 0x10000;
 const TInt KWorkerHeapMin = 0x20000;
-const TInt KWorkerHeapMax = 0x600000;
+// Files are opened EFileShareAny so the video stream can read a file while its next piece
+// is appended (vfetch's windows).
+const TInt KWorkerHeapMax = 0x1400000;  // 20 MB: an 8 MB body can double while it grows
 const TInt KFileBuf = 16384;
 const TInt KMaxHeaders = 32768;
 const TInt KMaxPostBody = 0x40000;
@@ -530,7 +532,7 @@ static int cb_sink(void* ctx, const unsigned char* data, size_t len)
         TInt err = KErrNotFound;
         w->iAppendBase = 0;
         if (j->iAppend) {
-            err = w->iFile.Open(w->iFs, *j->iPath, EFileWrite | EFileShareExclusive);
+            err = w->iFile.Open(w->iFs, *j->iPath, EFileWrite | EFileShareAny);
             if (err == KErrNone) {
                 TInt pos = 0;
                 err = w->iFile.Seek(ESeekEnd, pos);
@@ -539,7 +541,7 @@ static int cb_sink(void* ctx, const unsigned char* data, size_t len)
             }
         }
         if (err == KErrNotFound)
-            err = w->iFile.Replace(w->iFs, *j->iPath, EFileWrite | EFileShareExclusive);
+            err = w->iFile.Replace(w->iFs, *j->iPath, EFileWrite | EFileShareAny);
         if (err != KErrNone) return err;
         w->iFileOpen = ETrue;
         w->iFlen = 0;
@@ -657,7 +659,7 @@ void CWorker::RunJob(TJob* aJob)
         if (code == RTLS_OK && res && aJob->iRangeFrom > 0 && res->http_status == 200) {
             // server ignored the Range and sent the whole file: undo the append
             RFile f;
-            if (aJob->iAppend && f.Open(iFs, *aJob->iPath, EFileWrite | EFileShareExclusive) == KErrNone) {
+            if (aJob->iAppend && f.Open(iFs, *aJob->iPath, EFileWrite | EFileShareAny) == KErrNone) {
                 f.SetSize(iAppendBase);
                 f.Close();
             }

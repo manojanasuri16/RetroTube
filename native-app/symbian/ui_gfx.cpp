@@ -457,11 +457,12 @@ void TUiPainter::Icon(TInt aIcon, TInt cx, TInt cy, TInt s, TUint32 aCol)
         Circle(cx, cy, h, KUiAcc);
         Circle(cx, cy, h * 3 / 10, KUiBg);
         break;
-    case EIcNote:
+    case EIcVideo:
         {
-        Circle(cx - h * 3 / 10, cy + h * 45 / 100, h * 32 / 100, aCol);
-        IconRect(-20, -800, 140, 450, cx, cy, h, aCol);
-        static const TInt p[] = {140, -800, 700, -450, 140, -300};
+        // a screen with a play mark
+        static const TInt a[] = {-850, -600, 850, -600, 850, 600, -850, 600, -850, -600};
+        IconLines(a, 5, cx, cy, h, aCol, w10, 1);
+        static const TInt p[] = {-260, -330, 360, 0, -260, 330};
         IconPoly(p, 3, cx, cy, h, aCol, 1);
         break;
         }

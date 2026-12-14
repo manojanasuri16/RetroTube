@@ -217,11 +217,149 @@ static void TestOneTrack() {
     CHECK(!m2.Start(none, e1, none, e2, out, err));
 }
 
+
+// streaming: index, windows that cut at keyframes, a restarted stream after a seek
+static Str ReadAll(const char* path) {
+    FILE* f = fopen(path, "rb");
+    Str s;
+    if (!f) return s;
+    char b[4096];
+    size_t n;
+    while ((n = fread(b, 1, sizeof(b), f)) > 0) s.append(b, n);
+    fclose(f);
+    return s;
+}
+
+static void TestStream() {
+    FileSource v("data/mp4/v_main.mp4"), a("data/mp4/a_aac.mp4");
+    Mp4Track tv, ta;
+    Str err;
+    CHECK(Mp4ReadFragmented(v, tv, err) && Mp4ReadFragmented(a, ta, err));
+    // decode times run on without gaps
+    bool cont = true;
+    for (size_t i = 1; i < tv.samples.size(); i++)
+        if (tv.samples[i].dts != tv.samples[i - 1].dts + tv.samples[i - 1].duration) cont = false;
+    CHECK(cont);
+    CHECK(Mp4EndMs(tv) == 4000);
+    CHECK(Mp4SampleMs(tv, 60) == 2066);               // no edit list: the first frame shows at 66 ms
+    CHECK(Mp4SyncAtOrBefore(tv, 3500) == 60);
+    CHECK(Mp4SyncAtOrBefore(tv, 1999) == 0);
+    // the index
+    Mp4Index ix;
+    CHECK(Mp4ReadIndex(v, ix, err));
+    CHECK(ix.refs.size() >= 2);
+    CHECK(ix.TotalMs() >= 3900 && ix.TotalMs() <= 4100);
+    Str vf = ReadAll("data/mp4/v_main.mp4");
+    CHECK(ix.headEnd < vf.size() && Str(vf.data() + ix.headEnd + 4, 4) == "moof");
+    for (size_t i = 0; i < ix.refs.size(); i++)
+        CHECK(Str(vf.data() + ix.refs[i].offset + 4, 4) == "moof");
+    size_t k = ix.Find(3000);
+    CHECK(k > 0 && ix.refs[k].time * 1000 / ix.timescale <= 3000);
+    CHECK(ix.Find(0) == 0);
+    Mp4Index none;
+    FileSource n("data/mp4/v_negcts.mp4");
+    CHECK(!Mp4ReadIndex(n, none, err));
+    // windows: the first ends at the 2 s keyframe, the last takes the rest
+    Mp4Window w;
+    CHECK(Mp4PlanWindow(tv, ta, 0, false, 500, w));
+    CHECK(w.v0 == 0 && w.vn == 60 && w.startMs == 0 && w.endMs == 2066 && !w.last);
+    CHECK(w.a0 == 0 && w.an > 80 && w.an < 95);
+    Mp4Window wx;
+    CHECK(!Mp4PlanWindow(tv, ta, 0, false, 2500, wx));          // too short yet
+    Mp4Window w2;
+    CHECK(Mp4PlanWindow(tv, ta, 60, true, 500, w2));
+    CHECK(w2.v0 == 60 && w2.vn == 60 && w2.last && w2.startMs == 2066);
+    CHECK(w.a0 + w.an == w2.a0 && w2.a0 + w2.an == ta.samples.size());   // audio split, nothing lost
+    // a download cut in the middle: no window until the audio and the next keyframe are there
+    FileSource vc("data/mp4/v_main.mp4");
+    vc.Cut(vf.size() / 3);
+    Mp4Track tvc;
+    CHECK(Mp4ReadFragmented(vc, tvc, err));
+    CHECK(!Mp4PlanWindow(tvc, ta, 0, false, 500, wx));
+    // slices: a later video slice starts its presentation at its keyframe
+    Mp4Track sv;
+    Mp4Slice(tv, 60, 60, sv);
+    CHECK(sv.samples.size() == 60 && sv.samples[0].sync && sv.samples[0].dts == 0);
+    CHECK(sv.hasEdit && sv.editMediaTime == tv.samples[60].cts);
+    CHECK(Mp4SampleMs(sv, 0) == 0);
+    Mp4Track sa;
+    Mp4Slice(ta, w2.a0, w2.an, sa);
+    CHECK(!sa.hasEdit && sa.samples.size() == w2.an);
+    // each window muxes into a file whose samples are the source's
+    Mp4Muxer m;
+    MemSink out;
+    CHECK(m.Start(v, sv, a, sa, out, err));
+    int r;
+    while ((r = m.Step(1 << 20, err)) > 0) {}
+    CHECK(r == 0 && out.s.size() == m.OutputSize());
+    // a stream restarted from the second fragment: the head, then the source from there on
+    Str head = vf.substr(0, (size_t)ix.headEnd);
+    Str rest = vf.substr((size_t)ix.refs[1].offset);
+    MemSource rs(head + rest);
+    Mp4Track tr;
+    CHECK(Mp4ReadFragmented(rs, tr, err, ix.refs[1].offset - ix.headEnd));
+    CHECK(tr.samples.size() > 0 && tr.samples.size() < tv.samples.size());
+    size_t off = tv.samples.size() - tr.samples.size();
+    bool same = true;
+    for (size_t i = 0; i < tr.samples.size(); i++) {
+        const Mp4Sample& x = tr.samples[i];
+        const Mp4Sample& y = tv.samples[off + i];
+        if (x.dts != y.dts || x.size != y.size || x.cts != y.cts || x.sync != y.sync) same = false;
+        else if (memcmp((head + rest).data() + x.pos, vf.data() + y.pos, x.size)) same = false;
+    }
+    CHECK(same);
+    CHECK(Mp4SampleMs(tr, 0) >= 1000);                 // times stay those of the whole video
+    // its first window starts where the restart is, not at 0
+    Mp4Window wr;
+    CHECK(Mp4PlanWindow(tr, ta, 0, true, 500, wr));
+    CHECK(wr.startMs == Mp4SampleMs(tr, 0) && wr.a0 > 0);
+    Mp4Track sr;
+    Mp4Slice(tr, 0, wr.vn, sr);
+    CHECK(sr.hasEdit && Mp4SampleMs(sr, 0) == 0);
+}
+
+// the phone's loop: pieces arrive by turns (the track that is behind first), a window is cut
+// whenever one is ready; together the windows hold every sample once, in order
+static void TestGrowingStream() {
+    FileSource v("data/mp4/v_main.mp4"), a("data/mp4/a_aac.mp4");
+    U64 vlen = v.Size(), alen = a.Size(), vhave = 0, ahave = 0;
+    Mp4Track tv, ta;
+    Str err;
+    size_t from = 0, nextA = 0, windows = 0;
+    bool ok = true, last = false;
+    for (int guard = 0; guard < 1000 && !last; guard++) {
+        bool vdone = vhave >= vlen, adone = ahave >= alen;
+        if (!vdone || !adone) {
+            bool takeA = vdone || (!adone && !ta.samples.empty() && Mp4EndMs(ta) < Mp4EndMs(tv)) ||
+                         (!adone && ta.samples.empty() && !tv.samples.empty());
+            if (takeA) { ahave += 3000; if (ahave > alen) ahave = alen; a.Cut(ahave); }
+            else { vhave += 3000; if (vhave > vlen) vhave = vlen; v.Cut(vhave); }
+            Mp4Track nv, na;
+            if (Mp4ReadFragmented(v, nv, err)) tv = nv;
+            if (Mp4ReadFragmented(a, na, err)) ta = na;
+        }
+        bool all = vhave >= vlen && ahave >= alen;
+        Mp4Window w;
+        if (tv.samples.empty() || ta.samples.empty()) continue;
+        if (!Mp4PlanWindow(tv, ta, from, all, 500, w)) continue;
+        if (w.v0 != from || w.a0 != nextA || !tv.samples[w.v0].sync) ok = false;
+        from = w.v0 + w.vn;
+        nextA = w.a0 + w.an;
+        windows++;
+        last = w.last;
+    }
+    CHECK(last && ok);
+    CHECK(windows >= 2);
+    CHECK(from == tv.samples.size() && nextA == ta.samples.size());
+}
+
 int main() {
     TestRead();
     TestMux("data/mp4/v_main.mp4", 120);
     TestNegativeCts();
     TestOneTrack();
+    TestStream();
+    TestGrowingStream();
     // write one joined file for tests/mp4_check.sh (ffmpeg decode comparison)
     {
         FileSource v("data/mp4/v_main.mp4"), a("data/mp4/a_aac.mp4");

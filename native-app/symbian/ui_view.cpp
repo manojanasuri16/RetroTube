@@ -475,7 +475,7 @@ void CUiView::ArtUrl(TUiPainter& aP, const TDesC8& aUrl, TUint32 aColor, TInt x,
     if (aUrl.Length() == 5 && aUrl.Left(4) == _L8("ico:"))
         {
         // a coloured tile with a glyph (local music sections)
-        static const TInt KGlyph[] = { EIcNote, EIcPerson, EIcLibrary, EIcQueue, EIcShuffle, EIcDl, EIcPlus };
+        static const TInt KGlyph[] = { EIcVideo, EIcPerson, EIcLibrary, EIcQueue, EIcShuffle, EIcDl, EIcPlus };
         TInt gi = aUrl[4] - '0';
         if (gi < 0 || gi > 6) gi = 0;
         TUint32 tc2 = aColor ? aColor : KUiCard2;
@@ -491,7 +491,7 @@ void CUiView::ArtUrl(TUiPainter& aP, const TDesC8& aUrl, TUint32 aColor, TInt x,
     if (b) { aP.Image(b, x, y); return; }
     TUint32 c = aColor ? aColor : KUiCard2;
     aP.RRect(x, y, x + s, y + s, U(4), c);
-    aP.Icon(EIcNote, x + s / 2, y + s / 2, s / 2, aColor ? UiBlend(aColor, 0xFFFFFF, 550) : KUiDim);
+    aP.Icon(EIcVideo, x + s / 2, y + s / 2, s / 2, aColor ? UiBlend(aColor, 0xFFFFFF, 550) : KUiDim);
     }
 
 void CUiView::Art(TUiPainter& aP, const CUiItem* aItem, TInt x, TInt y, TInt s, TBool /*aRound*/)

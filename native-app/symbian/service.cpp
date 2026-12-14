@@ -218,8 +218,6 @@ TInt CService::Search(const TDesC& aQuery, const char* aFilter)
     NEWJOB(EReqSearch);
     j->iA = tc::ToUtf8(aQuery);
     yt::Str f = aFilter ? aFilter : "";
-    if (f == "songs" || f == "albums") f = "";       // RetroYTM's music filters
-    else if (f == "artists") f = "channels";
     j->iB = f;
     TRAP_IGNORE(iLibrary->AddSearchL(aQuery));
     return Submit(j);

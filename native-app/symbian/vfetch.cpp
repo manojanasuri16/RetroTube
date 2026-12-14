@@ -16,7 +16,7 @@ public:
     {
         CRtFileSource* s = new (ELeave) CRtFileSource;
         CleanupStack::PushL(s);
-        User::LeaveIfError(s->iFile.Open(aFs, aPath, EFileRead | EFileShareReadersOnly));
+        User::LeaveIfError(s->iFile.Open(aFs, aPath, EFileRead | EFileShareAny));   // the net worker may be appending
         User::LeaveIfError(s->iFile.Size(s->iSize));
         CleanupStack::Pop(s);
         return s;
@@ -89,6 +89,16 @@ private:
     TBool iOpen;
 };
 
+// RFs::Delete takes no wildcards; a file still open elsewhere stays (quietly)
+static void DeleteMatching(RFs& aFs, const TDesC& aPattern)
+{
+    CFileMan* fm = NULL;
+    TRAPD(err, fm = CFileMan::NewL(aFs));
+    if (err != KErrNone) return;
+    fm->Delete(aPattern);
+    delete fm;
+}
+
 // ------------------------------------------------------------------ setup
 CVideoFetch* CVideoFetch::NewL(CNetHub& aHub, CYtSession& aSession, RFs& aFs, MVideoFetchObserver& aObs)
 {
@@ -103,8 +113,15 @@ CVideoFetch::CVideoFetch(CNetHub& aHub, CYtSession& aSession, RFs& aFs, MVideoFe
     : iHub(aHub), iSess(aSession), iFs(aFs), iObs(aObs), iState(EIdle), iMaxHeight(360), iKeep(EFalse),
       iClient(0), iTag(0), iNextTag(1), iHeight(0), iPos(0), iLen(0), iRetries(0), iFirstPiece(ETrue),
       iIdle(NULL), iVs(NULL), iAs(NULL), iSink(NULL), iVt(NULL), iAt(NULL), iMux(NULL), iDoneCb(NULL),
-      iDoneErr(KErrNone), iLastPermille(-1)
+      iDoneErr(KErrNone), iLastPermille(-1), iCur(0), iSeg(0), iStartAtMs(0), iTotalMs(0), iPlayFrom(0),
+      iWinN(0), iWinShown(EFalse), iWaiting(EFalse), iLastSent(EFalse), iNextReady(EFalse), iNextLast(EFalse),
+      iNextStartMs(0), iNextEndMs(0), iCurEndMs(0), iPlayPosMs(0), iSeekMs(-1), iOpenOffsetMs(0)
 {
+    for (TInt k = 0; k < 2; k++) {
+        iTr[k] = NULL;
+        iIx[k] = NULL;
+        Mem::FillZ(&iDl[k], sizeof(TTrackDl));
+    }
 }
 
 void CVideoFetch::ConstructL()
@@ -174,9 +191,10 @@ TBool CVideoFetch::FindLocal(const TDesC8& aVideoId, TInt aMaxHeight, TDes& aPat
 }
 
 // ------------------------------------------------------------------ start / cancel
-TInt CVideoFetch::Start(const TDesC8& aVideoId, TInt aMaxHeight, TBool aKeep)
+TInt CVideoFetch::Start(const TDesC8& aVideoId, TInt aMaxHeight, TBool aKeep, TInt aStartMs)
 {
     if (iState != EIdle) return KErrInUse;
+    iStartAtMs = aStartMs > 0 ? aStartMs : 0;
     if (aVideoId.Length() == 0 || aVideoId.Length() > iVid.MaxLength()) return KErrArgument;
     iVid = aVideoId;
     iMaxHeight = aMaxHeight > 0 ? aMaxHeight : 360;
@@ -197,6 +215,11 @@ TInt CVideoFetch::Start(const TDesC8& aVideoId, TInt aMaxHeight, TBool aKeep)
     tmp.Append(KTmpSub);
     e = iFs.MkDirAll(tmp);
     if (e != KErrNone && e != KErrAlreadyExists) return e;
+    if (!aKeep) {           // windows of an earlier watch (one may still be open: that fails quietly)
+        TFileName w(tmp);
+        w.Append(_L("*.w?.mp4"));
+        DeleteMatching(iFs, w);
+    }
     if (!iKeep) TrimCache();
     // already on the card: done at once (asynchronously)
     TFileName have;
@@ -220,11 +243,13 @@ void CVideoFetch::Cancel()
     iSess.Forget(*this);
     iIdle->Cancel();
     iDoneCb->Cancel();
-    TBool half = iSink != NULL;         // a join in progress leaves a half-written file
+    TBool half = iSink != NULL && iState != EStream;   // a join in progress leaves a half-written file
+    if (iState == EStream) StopWindowMux();
     CloseJoin();
     TFileName p;
     PiecePath(ETrue, p); iFs.Delete(p);
     PiecePath(EFalse, p); iFs.Delete(p);
+    DeleteStreamFiles();
     if (half && iOut.Length()) iFs.Delete(iOut);
     iState = EIdle;
     LogLine("vfetch: cancelled");
@@ -284,6 +309,7 @@ void CVideoFetch::NetReply(TInt aTag, TInt aErr, TInt aHttp, const TDesC8& aBody
     iTag = 0;
     if (iState == EPlayer) PlayerReply(aErr, aHttp, aBody);
     else if (iState == EVideo || iState == EAudio) ChunkReply(aErr, aHttp);
+    else if (iState == EStream) StreamReply(aErr, aHttp);
 }
 
 void CVideoFetch::PlayerReply(TInt aErr, TInt aHttp, const TDesC8& aBody)
@@ -320,6 +346,8 @@ void CVideoFetch::PlayerReply(TInt aErr, TInt aHttp, const TDesC8& aBody)
     // a watch that finds a downloaded copy at this height uses it
     FinalPath(iHeight, iOut);
     if (FileSize(iOut) > 0) { Finish(KErrNone, KNullDesC); return; }
+    iTotalMs = p.lengthSecs > 0 ? (TInt)p.lengthSecs * 1000 : (TInt)iV.durationMs;
+    if (!iKeep) { StartStream(); return; }
     iState = EVideo;
     iPos = 0;
     iLen = (TInt)iV.length;
@@ -447,6 +475,16 @@ void CVideoFetch::Progress()
 {
     TInt stage = EFetchResolve;
     TInt pm = 0;
+    if (iState == EStream) {        // buffering: how much of the first window has arrived
+        if (!iWaiting) return;
+        TInt from = iSeekMs >= 0 ? iSeekMs : iPlayPosMs;
+        TInt have = BufferedMs() - from;
+        pm = Max(0, Min(1000, have * 1000 / KFirstWindowMs));
+        if (pm == iLastPermille) return;
+        iLastPermille = pm;
+        iObs.FetchProgress(EFetchDownload, pm);
+        return;
+    }
     TInt64 total = (TInt64)iV.length + (TInt64)iA.length;
     if ((iState == EVideo || iState == EAudio) && total > 0) {
         stage = EFetchDownload;
@@ -465,11 +503,13 @@ void CVideoFetch::Finish(TInt aErr, const TDesC& aMsg)
 {
     if (iTag) { iHub.CancelTag(*this, iTag); iTag = 0; }
     iIdle->Cancel();
-    TBool half = iSink != NULL;
+    TBool half = iSink != NULL && iState != EStream;
+    if (iState == EStream) StopWindowMux();
     CloseJoin();
     TFileName p;
     PiecePath(ETrue, p); iFs.Delete(p);
     PiecePath(EFalse, p); iFs.Delete(p);
+    DeleteStreamFiles();
     if (aErr != KErrNone && half && iOut.Length()) iFs.Delete(iOut);
     iDoneErr = aErr;
     iDoneMsg = aMsg.Left(iDoneMsg.MaxLength());
@@ -487,4 +527,384 @@ TInt CVideoFetch::DoneCb(TAny* aSelf)
     TBuf<120> msg(f->iDoneMsg);
     f->iObs.FetchDone(f->iDoneErr, path, msg);   // may Start() the next job
     return 0;
+}
+
+// ------------------------------------------------------------------ streaming (a watch)
+// See vfetch.h. One request at a time: the track that has arrived less far (in time) goes
+// next, so a window can be cut wherever both are complete.
+void CVideoFetch::SegPath(TInt aTrack, TDes& aPath)
+{
+    YtDir(iFs, aPath);
+    aPath.Append(KTmpSub);
+    TBuf<16> id;
+    id.Copy(iVid);
+    aPath.Append(id);
+    aPath.AppendFormat(aTrack == 0 ? _L(".sv%d") : _L(".sa%d"), iSeg);   // not .v / .a: a download of the same video may run
+}
+
+void CVideoFetch::DeleteStreamFiles()
+{
+    for (TInt k = 0; k < 2; k++) {
+        delete iTr[k]; iTr[k] = NULL;
+        delete iIx[k]; iIx[k] = NULL;
+    }
+    if (iVid.Length() == 0) return;
+    TFileName p;
+    YtDir(iFs, p);
+    p.Append(KTmpSub);
+    TBuf<16> id;
+    id.Copy(iVid);
+    p.Append(id);
+    TFileName v(p), a(p);
+    v.Append(_L(".sv*"));
+    a.Append(_L(".sa*"));
+    DeleteMatching(iFs, v);
+    DeleteMatching(iFs, a);
+}
+
+void CVideoFetch::StartStream()
+{
+    iState = EStream;
+    DeleteStreamFiles();
+    iSeg = 0;
+    for (TInt k = 0; k < 2; k++) {
+        Mem::FillZ(&iDl[k], sizeof(TTrackDl));
+        iDl[k].iSrcLen = (TInt)(k ? iA.length : iV.length);
+    }
+    iPlayFrom = 0;
+    iWinShown = EFalse;
+    iWaiting = ETrue;
+    iLastSent = EFalse;
+    iNextReady = EFalse;
+    iCurEndMs = iPlayPosMs = 0;
+    iSeekMs = -1;
+    iOpenOffsetMs = 0;
+    iRetries = 0;
+    iFirstPiece = ETrue;
+    LogF("vfetch: stream, %d ms, start at %d", iTotalMs, iStartAtMs);
+    SendStreamPiece();
+    Progress();
+}
+
+TInt CVideoFetch::BufferedMs() const
+{
+    if (!iTr[0] || !iTr[1]) return 0;
+    yt::U64 v = yt::Mp4EndMs(*iTr[0]), a = yt::Mp4EndMs(*iTr[1]);
+    if (iDl[0].iDone) v = 0x7FFFFFFF;
+    if (iDl[1].iDone) a = 0x7FFFFFFF;
+    yt::U64 m = v < a ? v : a;
+    return m > 0x7FFFFFFF ? 0x7FFFFFFF : (TInt)m;
+}
+
+void CVideoFetch::SendStreamPiece()
+{
+    if (iState != EStream || iTag) return;
+    if (iDl[0].iDone && iDl[1].iDone) return;
+    TInt k;
+    if (iDl[0].iDone) k = 1;
+    else if (iDl[1].iDone) k = 0;
+    else if (!iTr[0]) k = 0;
+    else if (!iTr[1]) k = 1;
+    else k = yt::Mp4EndMs(*iTr[1]) < yt::Mp4EndMs(*iTr[0]) ? 1 : 0;
+    // far enough ahead of the player: wait (saves data when the video is left early)
+    if (iWinShown && iTr[0] && iTr[1] && iSeekMs < 0 && BufferedMs() > iPlayPosMs + KAheadMs) return;
+    TTrackDl& d = iDl[k];
+    TInt chunk = iWinShown ? KChunk : KFirstChunk;
+    TInt end = d.iSrcPos + chunk;
+    if (end > d.iSrcLen) end = d.iSrcLen;
+    const yt::VFormat& f = k == 0 ? iV : iA;
+    TBuf8<40> r;
+    r.Format(_L8("&range=%d-%d"), d.iSrcPos, end - 1);
+    yt::Str url = f.url + tc::Str8(r);
+    yt::Str hdr = "User-Agent: " + iUa;
+    TFileName path;
+    SegPath(k, path);
+    iCur = k;
+    iTag = iNextTag++;
+    TInt id = iHub.GetToFile(*this, iTag, url, hdr, path, d.iFileLen > 0, KNetPrioPlayback);
+    if (id <= 0) { iTag = 0; Finish(id < 0 ? id : KErrGeneral, _L("Cannot start the download")); }
+}
+
+void CVideoFetch::StreamReply(TInt aErr, TInt aHttp)
+{
+    TInt k = iCur;
+    TTrackDl& d = iDl[k];
+    TFileName path;
+    SegPath(k, path);
+    TInt have = FileSize(path);
+    if (aErr != KErrNone || have <= d.iFileLen) {
+        LogF("vfetch: stream piece %d at %d failed net %d http %d", k, d.iSrcPos, aErr, aHttp);
+        if (aErr == -14) { Finish(aErr, _L("No network connection")); return; }
+        if (iFirstPiece && k == 0 && d.iSrcPos == 0 && (aHttp == 403 || aHttp == 404)) {
+            DeleteStreamFiles();
+            NextClient("first piece refused");
+            return;
+        }
+        if (++iRetries > 2) {
+            TBuf<80> m;
+            if (aHttp) m.Format(_L("Download failed (HTTP %d)"), aHttp);
+            else m.Format(_L("Download failed (%d)"), aErr);
+            Finish(aErr ? aErr : KErrGeneral, m);
+            return;
+        }
+        if (have >= 0 && have < d.iFileLen) {          // cut back: go on from what is there
+            d.iFileLen = have;
+            d.iSrcPos = have + d.iShift;
+        }
+        SendStreamPiece();
+        return;
+    }
+    iRetries = 0;
+    iFirstPiece = EFalse;
+    d.iFileLen = have;
+    d.iSrcPos = have + d.iShift;
+    if (d.iSrcPos >= d.iSrcLen) { d.iDone = ETrue; LogF("vfetch: stream %d complete", k); }
+    ParseTrack(k);
+    // the first answers carry the index: a Start at a position seeks once both are known
+    if (iStartAtMs > 0 && iIx[0] && iIx[1]) {
+        TInt ms = iStartAtMs;
+        iStartAtMs = 0;
+        SeekStream(ms);
+        return;
+    }
+    if (iStartAtMs > 0 && iTr[0] && iTr[1] && (!iIx[0] || !iIx[1])) {
+        iSeekMs = iStartAtMs;           // no index: wait until the download gets there
+        iStartAtMs = 0;
+    }
+    ConsiderWindow();
+    Progress();
+    SendStreamPiece();
+}
+
+void CVideoFetch::ParseTrack(TInt aTrack)
+{
+    TFileName path;
+    SegPath(aTrack, path);
+    CRtFileSource* src = NULL;
+    TRAPD(err, src = CRtFileSource::NewL(iFs, path));
+    if (err != KErrNone) { LogF("vfetch: open %d for reading: %d", aTrack, err); return; }
+    yt::Mp4Track* t = new yt::Mp4Track;
+    yt::Str e;
+    if (t && yt::Mp4ReadFragmented(*src, *t, e, (yt::U64)iDl[aTrack].iShift)) {
+        delete iTr[aTrack];
+        iTr[aTrack] = t;
+    } else {
+        if (iDl[aTrack].iFileLen > 0x200000) LogF("vfetch: read %d: %s", aTrack, e.c_str());
+        delete t;
+    }
+    if (!iIx[aTrack]) {
+        yt::Mp4Index* ix = new yt::Mp4Index;
+        if (ix && yt::Mp4ReadIndex(*src, *ix, e)) {
+            iIx[aTrack] = ix;
+            LogF("vfetch: index %d: %d fragments, %d ms", aTrack, (TInt)ix->refs.size(), (TInt)ix->TotalMs());
+            if (aTrack == 0 && iTotalMs <= 0) iTotalMs = (TInt)ix->TotalMs();
+        } else delete ix;
+    }
+    delete src;
+}
+
+// Joins the next window when it is time: the first one (and after a seek) once a few seconds
+// have arrived; later ones shortly before the playing window ends, with all that has arrived.
+void CVideoFetch::ConsiderWindow()
+{
+    if (iState != EStream || iMux || iNextReady || iLastSent || !iTr[0] || !iTr[1]) return;
+    const yt::Mp4Track& v = *iTr[0];
+    if (v.samples.empty()) return;
+    if (iSeekMs >= 0) {
+        if ((yt::U64)iSeekMs >= yt::Mp4EndMs(v) && !iDl[0].iDone) return;     // not here yet
+        size_t from = yt::Mp4SyncAtOrBefore(v, (yt::U64)iSeekMs);
+        TInt st = (from == 0 && v.samples[0].dts == 0) ? 0 : (TInt)yt::Mp4SampleMs(v, from);
+        iPlayFrom = from;
+        iOpenOffsetMs = Max(0, iSeekMs - st);
+        iSeekMs = -1;
+    }
+    if (iPlayFrom >= v.samples.size() && !iDl[0].iDone) return;
+    TBool all = iDl[0].iDone && iDl[1].iDone;
+    yt::Mp4Window w;
+    TInt minMs = !iWinShown ? KFirstWindowMs : KWindowMs;
+    if (!yt::Mp4PlanWindow(v, *iTr[1], iPlayFrom, all, (yt::U64)minMs, w)) return;
+    if (iWinShown && !iWaiting) {
+        // the player is busy: start this one when the playing window nears its end, with a
+        // lead for joining it (about 2 MB a second on the card)
+        yt::U64 bytes = 0;
+        for (size_t i = 0; i < w.vn; i++) bytes += v.samples[w.v0 + i].size;
+        TInt lead = 6000 + (TInt)(bytes / 2000);
+        if (iCurEndMs - iPlayPosMs > lead && !w.last) return;
+    }
+    TRAPD(err, StartWindowL(w));
+    if (err != KErrNone) {
+        LogF("vfetch: window start %d", err);
+        StopWindowMux();
+        Finish(err, _L("Cannot prepare the video"));
+    }
+}
+
+void CVideoFetch::StartWindowL(const yt::Mp4Window& aWin)
+{
+    iWin = aWin;
+    iVt = new (ELeave) yt::Mp4Track;
+    iAt = new (ELeave) yt::Mp4Track;
+    yt::Mp4Slice(*iTr[0], aWin.v0, aWin.vn, *iVt);
+    yt::Mp4Slice(*iTr[1], aWin.a0, aWin.an, *iAt);
+    TFileName vp, ap;
+    SegPath(0, vp);
+    SegPath(1, ap);
+    iVs = CRtFileSource::NewL(iFs, vp);
+    iAs = CRtFileSource::NewL(iFs, ap);
+    YtDir(iFs, iNextPath);
+    iNextPath.Append(KTmpSub);
+    TBuf<16> id;
+    id.Copy(iVid);
+    iNextPath.Append(id);
+    iNextPath.AppendFormat(_L(".w%d.mp4"), iWinN % 3);
+    iWinN++;
+    iSink = CRtFileSink::NewL(iFs, iNextPath);
+    iMux = new (ELeave) yt::Mp4Muxer;
+    yt::Str err;
+    if (!iMux->Start(*iVs, *iVt, *iAs, *iAt, *iSink, err)) {
+        LogF("vfetch: window mux failed: %s", err.c_str());
+        User::Leave(KErrCorrupt);
+    }
+    LogF("vfetch: window %d: %d-%d ms, %d+%d samples%s", iWinN, (TInt)aWin.startMs, (TInt)aWin.endMs,
+         (TInt)aWin.vn, (TInt)aWin.an, aWin.last ? ", last" : "");
+    iIdle->Start(TCallBack(WinCb, this));
+}
+
+TInt CVideoFetch::WinCb(TAny* aSelf) { return ((CVideoFetch*)aSelf)->WinStep(); }
+
+TInt CVideoFetch::WinStep()
+{
+    yt::Str err;
+    int r = iMux->Step(KMuxStep, err);
+    if (r > 0) return 1;
+    TInt e = iSink->Close();
+    if (r < 0 || e != KErrNone) {
+        LogF("vfetch: window join failed (%d): %s", e, err.c_str());
+        StopWindowMux();
+        Finish(r < 0 ? KErrCorrupt : e, _L("Cannot prepare the video"));
+        return 0;
+    }
+    CloseJoin();
+    iNextReady = ETrue;
+    iNextStartMs = (TInt)iWin.startMs;
+    iNextEndMs = (TInt)iWin.endMs;
+    iNextLast = iWin.last;
+    iPlayFrom = iWin.v0 + iWin.vn;
+    if (iWaiting) DeliverWindow();
+    return 0;
+}
+
+void CVideoFetch::StopWindowMux()
+{
+    iIdle->Cancel();
+    if (!iMux && !iSink) return;
+    TBool half = iSink != NULL;
+    CloseJoin();
+    if (half && iNextPath.Length()) iFs.Delete(iNextPath);
+}
+
+void CVideoFetch::DeliverWindow()
+{
+    iNextReady = EFalse;
+    iWaiting = EFalse;
+    iWinShown = ETrue;
+    iCurEndMs = iNextEndMs;
+    iLastSent = iNextLast;
+    iPlayPosMs = iNextStartMs;
+    TInt off = iOpenOffsetMs;
+    iOpenOffsetMs = 0;
+    LogF("vfetch: play window from %d (+%d)", iNextStartMs, off);
+    TFileName path(iNextPath);
+    iObs.FetchWindow(path, iNextStartMs, off, iTotalMs, iNextLast);
+    SendStreamPiece();                  // may have waited for the player to catch up
+}
+
+void CVideoFetch::NextWindow()
+{
+    if (iState != EStream) return;
+    if (iNextReady) { DeliverWindow(); return; }
+    iWaiting = ETrue;
+    LogF("vfetch: player waits at %d ms (have %d)", iCurEndMs, BufferedMs());
+    ConsiderWindow();
+    Progress();
+    SendStreamPiece();
+}
+
+void CVideoFetch::SetPlayPos(TInt aMs)
+{
+    if (iState != EStream) return;
+    iPlayPosMs = aMs;
+    ConsiderWindow();
+    SendStreamPiece();
+}
+
+void CVideoFetch::SeekStream(TInt aMs)
+{
+    if (iState != EStream) return;
+    if (aMs < 0) aMs = 0;
+    if (iTotalMs > 0 && aMs > iTotalMs - 1000) aMs = Max(0, iTotalMs - 1000);
+    StopWindowMux();
+    iNextReady = EFalse;
+    iLastSent = EFalse;
+    iWaiting = ETrue;
+    iPlayPosMs = aMs;
+    const yt::Mp4Track* v = iTr[0];
+    TInt segStart = 0;
+    if (v && !v->samples.empty() && v->samples[0].dts > 0) segStart = (TInt)yt::Mp4SampleMs(*v, 0);
+    TBool near = v && !v->samples.empty() && aMs >= segStart &&
+                 (iDl[0].iDone || (yt::U64)aMs < yt::Mp4EndMs(*v) + 20000);
+    if (!near && (v || segStart > 0)) RestartAt(aMs);
+    iSeekMs = aMs;
+    LogF("vfetch: seek to %d ms%s", aMs, near ? " (arrived)" : "");
+    ConsiderWindow();
+    Progress();
+    SendStreamPiece();
+}
+
+// Both downloads start again at the fragment that holds aMs (from 0 without an index), in a
+// new pair of files that begin with the stream's head so core/mp4 reads them as before.
+void CVideoFetch::RestartAt(TInt aMs)
+{
+    if (iTag) { iHub.CancelTag(*this, iTag); iTag = 0; }
+    TFileName old[2];
+    SegPath(0, old[0]);
+    SegPath(1, old[1]);
+    iSeg++;
+    for (TInt k = 0; k < 2; k++) {
+        TTrackDl& d = iDl[k];
+        TInt from = 0, head = 0;
+        if (iIx[k] && aMs > 0) {
+            const yt::Mp4IndexRef& r = iIx[k]->refs[iIx[k]->Find((yt::U64)aMs)];
+            from = (TInt)r.offset;
+            head = (TInt)iIx[k]->headEnd;
+        }
+        TFileName np;
+        SegPath(k, np);
+        d.iFileLen = 0;
+        if (from > 0 && head > 0) {      // copy the head (ftyp, moov, sidx) into the new file
+            HBufC8* buf = HBufC8::New(head);
+            RFile in, out;
+            TInt err = buf ? in.Open(iFs, old[k], EFileRead | EFileShareAny) : KErrNoMemory;
+            if (err == KErrNone) {
+                TPtr8 p = buf->Des();
+                err = in.Read(0, p, head);
+                in.Close();
+                if (err == KErrNone && p.Length() != head) err = KErrEof;
+            }
+            if (err == KErrNone) err = out.Replace(iFs, np, EFileWrite | EFileShareAny);
+            if (err == KErrNone) { err = out.Write(*buf); out.Close(); }
+            delete buf;
+            if (err != KErrNone) { LogF("vfetch: restart head %d: %d", k, err); from = 0; }
+            else d.iFileLen = head;
+        }
+        if (from == 0) d.iFileLen = 0;
+        d.iSrcPos = from;
+        d.iShift = from - d.iFileLen;
+        d.iDone = EFalse;
+        delete iTr[k];
+        iTr[k] = NULL;
+        iFs.Delete(old[k]);              // may still be open in the worker: then it stays till Cancel
+    }
+    iPlayFrom = 0;
+    LogF("vfetch: restart at %d ms: video from byte %d, audio from %d", aMs, iDl[0].iSrcPos, iDl[1].iSrcPos);
 }

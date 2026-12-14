@@ -16,15 +16,15 @@ _LIT(KSep, " \x2022 ");
 
 static const TDesC& FilterName(TInt i)
     {
-    _LIT(K0, "Songs"); _LIT(K1, "Videos"); _LIT(K2, "Albums"); _LIT(K3, "Artists"); _LIT(K4, "Playlists");
+    _LIT(K0, "All"); _LIT(K1, "Videos"); _LIT(K2, "Channels"); _LIT(K3, "Playlists"); _LIT(K4, "Latest");
     switch (i) { case 0: return K0; case 1: return K1; case 2: return K2; case 3: return K3; default: return K4; }
     }
 const TInt KFilters = 5;
 
 static const TDesC& KindName(TInt aKind)
     {
-    _LIT(KSong, "Song"); _LIT(KVideo, "Video"); _LIT(KAlbum, "Album"); _LIT(KPl, "Playlist");
-    _LIT(KArtist, "Artist"); _LIT(KMood, "");
+    _LIT(KSong, "Video"); _LIT(KVideo, "Video"); _LIT(KAlbum, "Playlist"); _LIT(KPl, "Playlist");
+    _LIT(KArtist, "Channel"); _LIT(KMood, "");
     switch (aKind)
         {
         case EKindSong: return KSong;
@@ -38,8 +38,8 @@ static const TDesC& KindName(TInt aKind)
 
 static void Songs(TInt n, TDes& aOut)
     {
-    if (n == 1) aOut.Copy(_L("1 song"));
-    else aOut.Format(_L("%d songs"), n);
+    if (n == 1) aOut.Copy(_L("1 video"));
+    else aOut.Format(_L("%d videos"), n);
     }
 
 static void CleanupRows(TAny* aRows)
@@ -463,9 +463,9 @@ void CUiPage::BuildL()
         AddL(EBTitle, iView.U(46)).iText = TextL(_L("Your library"));
         LibRowL(EActLib, ELibLiked, _L("Liked songs"), _L("On this phone"), EIcHeartOn);
         LibRowL(EActLib, ELibHistory, _L("History"), _L("Recently played"), EIcQueue);
-        LibRowL(EActLib, ELibLocal, _L("On this phone"), _L("Music files"), EIcNote);
+        LibRowL(EActLib, ELibLocal, _L("On this phone"), _L("Music files"), EIcVideo);
         LibRowL(EActLib, ELibDownloads, _L("Downloads"), _L("Saved songs"), EIcDl);
-        LibRowL(EActLib, ELibCached, _L("Recently played"), _L("Cached"), EIcNote);
+        LibRowL(EActLib, ELibCached, _L("Recently played"), _L("Cached"), EIcVideo);
         AddL(EBTitle, iView.U(46)).iText = TextL(_L("Playlists"));
         LibRowL(EActLib, ELibNewPlaylist, _L("New playlist"), KNullDesC, EIcPlus);
         LibRowL(EActLib, ELibSettings, _L("Settings"), _L("Playback, text"), EIcGear);
@@ -484,10 +484,10 @@ void CUiPage::BuildL()
         MUiModel& m = iView.Model();
         AddL(EBTitle, iView.U(46)).iText = TextL(_L("Text"));
         LibRowL(EActSetting, ESetRomanize, _L("Romanise titles"),
-                m.Setting(ESetRomanize) ? _L("On: Indic scripts in Latin letters") : _L("Off"), EIcNote);
+                m.Setting(ESetRomanize) ? _L("On: Indic scripts in Latin letters") : _L("Off"), EIcVideo);
         AddL(EBTitle, iView.U(46)).iText = TextL(_L("Playback"));
         LibRowL(EActSetting, ESetAutoplay, _L("Autoplay"),
-                m.Setting(ESetAutoplay) ? _L("On: related songs after the queue") : _L("Off"), EIcQueue);
+                m.Setting(ESetAutoplay) ? _L("On: the next video plays at the end") : _L("Off"), EIcQueue);
         LibRowL(EActSetting, ESetHighQuality, _L("High quality"),
                 m.Setting(ESetHighQuality) ? _L("On") : _L("Off"), EIcGear);
         AddL(EBTitle, iView.U(46)).iText = TextL(_L("App"));
@@ -839,7 +839,7 @@ void CUiPage::BulkAction(TInt aOp)
     for (TInt k = 0; k < iSorted.Count() && err == KErrNone; k++)
         if (iOrder[k] < iSel.Count() && iSel[iOrder[k]]) err = picked.Append(iSorted[k]);
     if (err != KErrNone) { picked.Close(); view.Toast(_L("Out of memory")); return; }
-    if (picked.Count() == 0) { picked.Close(); view.Toast(_L("Tap songs to select them first")); return; }
+    if (picked.Count() == 0) { picked.Close(); view.Toast(_L("Tap videos to select them first")); return; }
     SetSelect(EFalse);
     view.Model().Bulk(aOp, picked);      // may show a dialog or replace this list's items
     picked.Close();

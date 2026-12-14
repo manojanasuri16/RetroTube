@@ -6,8 +6,14 @@
 //      the next client.
 //   3. joins them with core/mp4 (Mp4Muxer::Step from a CIdle, 256 KB a step) into
 //      <dir><id>_<height>p.mp4, then deletes the two pieces files.
-// Watching uses the cache folder (F:\YT\cache\, the oldest files beyond KCacheKeep are
-// deleted); downloads keep the file in F:\YT\ (E:\YT\ when there is no F: drive).
+// Downloads keep the file in F:\YT\ (E:\YT\ when there is no F: drive).
+// Watching STREAMS (0.2.0): both streams download side by side, and every few seconds of
+// what has arrived is joined into a small MP4 "window" that starts at a keyframe
+// (core Mp4PlanWindow / Mp4Slice). The first window plays after about 6 s have arrived;
+// the next one is joined while the current one plays and opened when it ends. A seek
+// inside what has arrived makes a window from there; a seek further on restarts both
+// downloads at that point (the sidx index says where), in a new pair of files that start
+// with the stream's head. Windows rotate over three names in tmp\.
 // Never touches the network or the disk from a draw callback: everything runs from net
 // callbacks and the CIdle.
 #ifndef RT_VFETCH_H
@@ -27,6 +33,10 @@ public:
     virtual void FetchProgress(TInt aStage, TInt aPermille) = 0;
     // aErr KErrNone: aPath is the playable MP4. Else aMsg says what failed.
     virtual void FetchDone(TInt aErr, const TDesC& aPath, const TDesC& aMsg) = 0;
+    // streaming: a window is ready. aStartMs: where it starts in the whole video, aOffsetMs:
+    // where to start playing inside it, aTotalMs: the whole video (0 unknown).
+    virtual void FetchWindow(const TDesC& /*aPath*/, TInt /*aStartMs*/, TInt /*aOffsetMs*/,
+                             TInt /*aTotalMs*/, TBool /*aLast*/) {}
 };
 
 class CRtFileSource;
@@ -39,7 +49,12 @@ public:
     ~CVideoFetch();
     // aKeep: a download (kept in the YT folder) rather than a watch (cache folder).
     // Returns KErrNone or an error (KErrInUse while another job runs).
-    TInt Start(const TDesC8& aVideoId, TInt aMaxHeight, TBool aKeep);
+    // A watch (!aKeep) streams from aStartMs: FetchWindow calls, no FetchDone unless it fails.
+    TInt Start(const TDesC8& aVideoId, TInt aMaxHeight, TBool aKeep, TInt aStartMs = 0);
+    TBool Streaming() const { return iState == EStream; }
+    void NextWindow();                  // the player reached the end of the window it had
+    void SeekStream(TInt aMs);          // play from aMs (a position in the whole video)
+    void SetPlayPos(TInt aMs);          // where the player is, in the whole video
     void Cancel();                      // stops and deletes the pieces (no FetchDone)
     TBool Busy() const { return iState != EIdle; }
     const TDesC8& VideoId() const { return iVid; }
@@ -50,9 +65,17 @@ public:
     // watched copy in the cache at <= aMaxHeight (highest first)
     TBool FindLocal(const TDesC8& aVideoId, TInt aMaxHeight, TDes& aPath);
     static void YtDir(RFs& aFs, TDes& aDir);       // "F:\YT\" or "E:\YT\"
-    enum { KCacheKeep = 6, KChunk = 0x100000, KMuxStep = 0x40000 };
+    enum { KCacheKeep = 6, KChunk = 0x100000, KMuxStep = 0x40000, KFirstChunk = 0x40000,
+           KFirstWindowMs = 6000, KWindowMs = 5000, KAheadMs = 300000 };
 private:
-    enum TState { EIdle = 0, ESession, EPlayer, EVideo, EAudio, EJoin };
+    enum TState { EIdle = 0, ESession, EPlayer, EVideo, EAudio, EJoin, EStream };
+    struct TTrackDl {
+        TInt iSrcPos;           // next byte of the source to fetch
+        TInt iSrcLen;
+        TInt iShift;            // source offset - file offset (a restarted stream)
+        TInt iFileLen;          // bytes in the file
+        TBool iDone;
+    };
     CVideoFetch(CNetHub& aHub, CYtSession& aSession, RFs& aFs, MVideoFetchObserver& aObs);
     void ConstructL();
     virtual void NetReply(TInt aTag, TInt aErr, TInt aHttp, const TDesC8& aBody);
@@ -66,6 +89,21 @@ private:
     static TInt JoinCb(TAny* aSelf);
     TInt JoinStep();
     void Finish(TInt aErr, const TDesC& aMsg);
+    // streaming
+    void StartStream();
+    void SegPath(TInt aTrack, TDes& aPath);
+    void SendStreamPiece();
+    void StreamReply(TInt aErr, TInt aHttp);
+    void ParseTrack(TInt aTrack);
+    void ConsiderWindow();
+    void StartWindowL(const yt::Mp4Window& aWin);
+    static TInt WinCb(TAny* aSelf);
+    TInt WinStep();
+    void DeliverWindow();
+    void RestartAt(TInt aMs);
+    void StopWindowMux();
+    void DeleteStreamFiles();
+    TInt BufferedMs() const;
     static TInt DoneCb(TAny* aSelf);
     void Progress();
     void CloseJoin();
@@ -108,5 +146,19 @@ private:
     TInt iDoneErr;
     TBuf<120> iDoneMsg;
     TInt iLastPermille;
+    // streaming
+    TTrackDl iDl[2];            // 0 video, 1 audio
+    yt::Mp4Track* iTr[2];       // what has been read of each so far
+    yt::Mp4Index* iIx[2];       // their sidx (for seeks past what has arrived)
+    TInt iCur;                  // track of the piece in flight
+    TInt iSeg;                  // file pair number (a restart makes a new pair)
+    TInt iStartAtMs;            // Start's aStartMs, applied once the index is known
+    TInt iTotalMs;
+    size_t iPlayFrom;           // next window starts at this video sample
+    yt::Mp4Window iWin;         // the window being joined
+    TInt iWinN;
+    TBool iWinShown, iWaiting, iLastSent, iNextReady, iNextLast;
+    TFileName iNextPath;
+    TInt iNextStartMs, iNextEndMs, iCurEndMs, iPlayPosMs, iSeekMs, iOpenOffsetMs;
 };
 #endif

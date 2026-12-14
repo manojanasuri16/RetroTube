@@ -23,6 +23,10 @@ public:
     virtual void VideoError(TInt aErr) = 0;     // the phone could not open or play the file
     virtual void VideoStarted() = 0;            // playback (re)started: re-register the keys
     virtual void VideoVolume(TInt aStep) = 0;   // 0..10, the model saves it
+    // streaming: the window ended and more is coming / a seek outside the window / where it is
+    virtual void VideoWindowEnded() = 0;
+    virtual void VideoSeek(TInt aMs) = 0;       // a position in the whole video
+    virtual void VideoPosition(TInt aMs) = 0;   // every half second while playing
 };
 
 class CVideoScreen : public CCoeControl, public MVideoPlayerUtilityObserver, public MVolKeyObserver
@@ -37,10 +41,14 @@ public:
     void SetProgress(const TDesC& aText, TInt aPermille);    // aPermille < 0: no bar
     void SetMessage(const TDesC& aText);       // an error or note in the video area
     void SetQualityLabel(const TDesC& aText) { iQuality.Copy(aText.Left(iQuality.MaxLength())); DrawDeferred(); }
-    // opens and plays a local MP4 from aStartMs
+    // The next OpenL plays a window of a stream: it starts at aBaseMs of a video of aTotalMs;
+    // aLast: the stream ends with it. A whole file: SetWindow(0, 0, ETrue, EFalse).
+    void SetWindow(TInt aBaseMs, TInt aTotalMs, TBool aLast, TBool aStream);
+    // opens and plays a local MP4 from aStartMs (inside the file)
     void OpenL(const TDesC& aPath, TInt aStartMs);
+    void ShowLoading();                         // waiting for the next window
     void CloseVideo();
-    TInt PositionMs() const { return iPosMs; }
+    TInt PositionMs() const { return iBaseMs + iPosMs; }     // in the whole video
     TBool HasVideo() const { return iState >= EReady; }
     TBool Playing() const { return iState == EPlaying; }
     void Pause();
@@ -76,6 +84,7 @@ private:
     TBool HitSeek(const TPoint& aPt) const;
     TInt SeekMsAt(TInt aX) const;
     void Press(TInt aBtn);
+    void SeekTo(TInt aMs);
     void TogglePlay();
     void Fail(TInt aErr, const TDesC& aText);
     static TInt TickCb(TAny* aSelf);
@@ -83,6 +92,7 @@ private:
     void DrawButton(CWindowGc& aGc, TInt aBtn) const;
     void DrawSeek(CWindowGc& aGc) const;
     static void Time(TInt aMs, TDes& aOut);
+    TInt TotalMs() const { return iTotalMs > 0 ? iTotalMs : iBaseMs + iDurMs; }
 
     MVideoScreenObserver& iObs;
     CVideoPlayerUtility* iVp;
@@ -94,7 +104,9 @@ private:
     TInt iBarsTicks;                            // ticks left before they hide
     TFileName iPath;
     TInt iStartMs;
-    TInt iPosMs, iDurMs;
+    TInt iPosMs, iDurMs;                        // inside the open file
+    TInt iBaseMs, iTotalMs;                     // the file's start in the whole video, its length
+    TBool iLastWin, iStream;
     TInt iVolStep;
     TSize iFrame;                               // video frame size (0 = unknown)
     TBuf<160> iTitle;

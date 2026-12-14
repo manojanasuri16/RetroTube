@@ -28,7 +28,7 @@ CVideoScreen* CVideoScreen::NewL(MVideoScreenObserver& aObs)
 CVideoScreen::CVideoScreen(MVideoScreenObserver& aObs)
     : iObs(aObs), iVp(NULL), iTick(NULL), iState(EIdle), iShown(EFalse), iLandscape(EFalse), iBars(ETrue),
       iBarsTicks(0), iStartMs(0), iPosMs(0), iDurMs(0), iVolStep(5), iPermille(-1), iDown(EBtnNone),
-      iSeeking(EFalse), iSeekMs(0)
+      iSeeking(EFalse), iSeekMs(0), iBaseMs(0), iTotalMs(0), iLastWin(ETrue), iStream(EFalse)
 {
 }
 
@@ -61,6 +61,9 @@ void CVideoScreen::ShowL(const TDesC& aTitle, const TDesC& aSub)
     iPermille = -1;
     iPosMs = 0;
     iDurMs = 0;
+    iBaseMs = iTotalMs = 0;
+    iLastWin = ETrue;
+    iStream = EFalse;
     if (iState != EPlaying && iState != EPaused) iState = EFetching;
     if (!iShown) {
         iEikonEnv->EikAppUi()->AddToStackL(this, ECoeStackPriorityDialog);
@@ -117,6 +120,22 @@ void CVideoScreen::SetLandscape(TBool aOn)
 }
 
 // ------------------------------------------------------------------ player
+void CVideoScreen::SetWindow(TInt aBaseMs, TInt aTotalMs, TBool aLast, TBool aStream)
+{
+    iBaseMs = Max(0, aBaseMs);
+    iTotalMs = Max(0, aTotalMs);
+    iLastWin = aLast;
+    iStream = aStream;
+}
+
+void CVideoScreen::ShowLoading()
+{
+    iState = EFetching;
+    iMsg.Copy(_L("Loading"));
+    iPermille = -1;
+    DrawDeferred();
+}
+
 void CVideoScreen::OpenL(const TDesC& aPath, TInt aStartMs)
 {
     CloseVideo();
@@ -174,6 +193,12 @@ void CVideoScreen::MvpuoPlayComplete(TInt aError)
 {
     LogF("video: play complete %d", aError);
     if (aError != KErrNone) { Fail(aError, _L("Playback stopped with an error")); return; }
+    if (!iLastWin) {                // a stream: the next window follows
+        iPosMs = iDurMs;
+        ShowLoading();
+        iObs.VideoWindowEnded();
+        return;
+    }
     iState = EEnded;
     iPosMs = iDurMs;
     ShowBars(ETrue);
@@ -210,6 +235,11 @@ void CVideoScreen::Pause()
 void CVideoScreen::Resume()
 {
     if (!iVp) return;
+    if (iState == EEnded && iStream && iBaseMs > 0) {   // a stream ended: from the start again
+        ShowLoading();
+        iObs.VideoSeek(0);
+        return;
+    }
     if (iState == EEnded) {
         TRAP_IGNORE(iVp->SetPositionL(TTimeIntervalMicroSeconds(0)));
         iPosMs = 0;
@@ -357,6 +387,7 @@ void CVideoScreen::Tick()
     if (iVp && iState == EPlaying && !iSeeking) {
         TRAP_IGNORE(iPosMs = (TInt)(iVp->PositionL().Int64() / 1000));
         if (iMsg.Length() && iMsg.Left(6) == _L("Volume") && iBarsTicks < KBarsTicks - 3) iMsg.Zero();
+        if (iStream) iObs.VideoPosition(iBaseMs + iPosMs);
     }
     if (iLandscape && iBars && iState == EPlaying && !iSeeking && iDown == EBtnNone) {
         if (--iBarsTicks <= 0) ShowBars(EFalse);
@@ -377,7 +408,7 @@ TInt CVideoScreen::HitButton(const TPoint& aPt) const
 
 TBool CVideoScreen::HitSeek(const TPoint& aPt) const
 {
-    if (iDurMs <= 0 || (iLandscape && !iBars)) return EFalse;
+    if (TotalMs() <= 0 || (iLandscape && !iBars)) return EFalse;
     TRect r(iSeek);
     r.Grow(0, 8);
     return r.Contains(aPt);
@@ -386,7 +417,7 @@ TBool CVideoScreen::HitSeek(const TPoint& aPt) const
 TInt CVideoScreen::SeekMsAt(TInt aX) const
 {
     TInt x = Max(iSeek.iTl.iX, Min(iSeek.iBr.iX, aX)) - iSeek.iTl.iX;
-    return (TInt)((TInt64)iDurMs * x / Max(1, iSeek.Width()));
+    return (TInt)((TInt64)TotalMs() * x / Max(1, iSeek.Width()));
 }
 
 void CVideoScreen::HandlePointerEventL(const TPointerEvent& aEvent)
@@ -395,7 +426,7 @@ void CVideoScreen::HandlePointerEventL(const TPointerEvent& aEvent)
     switch (aEvent.iType) {
     case TPointerEvent::EButton1Down:
         iDown = HitButton(pt);
-        if (iDown == EBtnNone && HitSeek(pt) && iVp) {
+        if (iDown == EBtnNone && HitSeek(pt) && (iVp || iStream)) {
             iSeeking = ETrue;
             iSeekMs = SeekMsAt(pt.iX);
         }
@@ -409,11 +440,7 @@ void CVideoScreen::HandlePointerEventL(const TPointerEvent& aEvent)
         if (iSeeking) {
             iSeeking = EFalse;
             iSeekMs = SeekMsAt(pt.iX);
-            if (iVp && iState >= EReady) {
-                TRAP_IGNORE(iVp->SetPositionL(TTimeIntervalMicroSeconds((TInt64)iSeekMs * 1000)));
-                iPosMs = iSeekMs;
-                if (iState == EEnded) { iState = EPaused; }
-            }
+            SeekTo(iSeekMs);
             DrawDeferred();
         } else if (iDown != EBtnNone) {
             TInt b = iDown;
@@ -427,6 +454,31 @@ void CVideoScreen::HandlePointerEventL(const TPointerEvent& aEvent)
     default:
         break;
     }
+}
+
+// The Helix video controller ignores SetPositionL while it plays (the bar only moved
+// when paused), so pause, move, and play again.
+void CVideoScreen::SeekTo(TInt aMs)
+{
+    TInt local = aMs - iBaseMs;
+    // inside the open file (a whole file, or the stream window that holds aMs)
+    if (iVp && iState >= EReady && local >= 0 && (local < iDurMs - 300 || iLastWin)) {
+        TBool wasPlaying = (iState == EPlaying);
+        if (wasPlaying) TRAP_IGNORE(iVp->PauseL());
+        TRAPD(err, iVp->SetPositionL(TTimeIntervalMicroSeconds((TInt64)local * 1000)));
+        LogF("video: seek %d ms (%d)%s", aMs, err, wasPlaying ? " while playing" : "");
+        iPosMs = local;
+        if (wasPlaying) iVp->Play();
+        else if (iState == EEnded) iState = EPaused;
+        return;
+    }
+    if (!iStream) return;
+    // elsewhere in a stream: the model gets a window from there
+    LogF("video: seek %d ms outside the window", aMs);
+    if (iVp) TRAP_IGNORE(iVp->PauseL());
+    iPosMs = local;
+    ShowLoading();
+    iObs.VideoSeek(aMs);
 }
 
 void CVideoScreen::Press(TInt aBtn)
@@ -471,10 +523,11 @@ void CVideoScreen::Time(TInt aMs, TDes& aOut)
 void CVideoScreen::DrawSeek(CWindowGc& aGc) const
 {
     const CFont* f = iEikonEnv->AnnotationFont();
-    TInt pos = iSeeking ? iSeekMs : iPosMs;
+    TInt pos = iSeeking ? iSeekMs : iBaseMs + iPosMs;
+    TInt dur = TotalMs();
     TInt y = iSeek.iTl.iY + 10;
     TInt x0 = iSeek.iTl.iX, x1 = iSeek.iBr.iX;
-    TInt xp = iDurMs > 0 ? x0 + (TInt)((TInt64)(x1 - x0) * Min(pos, iDurMs) / iDurMs) : x0;
+    TInt xp = dur > 0 ? x0 + (TInt)((TInt64)(x1 - x0) * Max(0, Min(pos, dur)) / dur) : x0;
     aGc.SetPenStyle(CGraphicsContext::ENullPen);
     aGc.SetBrushStyle(CGraphicsContext::ESolidBrush);
     aGc.SetBrushColor(KTrack);
@@ -485,7 +538,7 @@ void CVideoScreen::DrawSeek(CWindowGc& aGc) const
     aGc.DrawEllipse(TRect(xp - r, y - r, xp + r, y + r));
     TBuf<20> a, b;
     Time(pos, a);
-    Time(iDurMs, b);
+    Time(dur, b);
     aGc.UseFont(f);
     aGc.SetBrushStyle(CGraphicsContext::ENullBrush);
     aGc.SetPenStyle(CGraphicsContext::ESolidPen);
@@ -624,7 +677,7 @@ void CVideoScreen::Draw(const TRect& /*aRect*/) const
         Clipped(gc, small, iSub, TPoint(x, y + small->AscentInPixels()), w - 60);
         gc.DrawText(iQuality, TPoint(x + w - small->TextWidthInPixels(iQuality), y + small->AscentInPixels()));
         gc.DiscardFont();
-        if (iDurMs > 0) DrawSeek(gc);
+        if (TotalMs() > 0) DrawSeek(gc);
         for (TInt i = 0; i < EBtnCount; i++) DrawButton(gc, i);
     } else if (iBars) {
         gc.SetPenStyle(CGraphicsContext::ENullPen);
@@ -640,7 +693,7 @@ void CVideoScreen::Draw(const TRect& /*aRect*/) const
         Clipped(gc, big, iTitle, TPoint(tx, iTopBar.Center().iY + big->AscentInPixels() / 2),
                 iBtn[EBtnMenu].iTl.iX - tx - 8);
         gc.DiscardFont();
-        if (iDurMs > 0) DrawSeek(gc);
+        if (TotalMs() > 0) DrawSeek(gc);
         gc.UseFont(small);
         gc.SetPenColor(KDim);
         gc.DrawText(iQuality, TPoint(16, iBottomBar.iBr.iY - 18));

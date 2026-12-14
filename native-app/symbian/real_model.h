@@ -124,6 +124,7 @@ private:
     // MVideoFetchObserver (watching)
     void FetchProgress(TInt aStage, TInt aPermille);
     void FetchDone(TInt aErr, const TDesC& aPath, const TDesC& aMsg);
+    void FetchWindow(const TDesC& aPath, TInt aStartMs, TInt aOffsetMs, TInt aTotalMs, TBool aLast);
     // MVideoScreenObserver
     void VideoBack();
     void VideoEnded();
@@ -132,9 +133,13 @@ private:
     void VideoError(TInt aErr);
     void VideoStarted();
     void VideoVolume(TInt aStep);
+    void VideoWindowEnded();
+    void VideoSeek(TInt aMs);
+    void VideoPosition(TInt aMs);
     // video (real_model_video.cpp)
     void PlayVideoL(const RPointerArray<CUiItem>& aItems, TInt aIndex);
     void WatchL(const CUiItem& aItem, TInt aStartMs);
+    void WatchOneL(const CUiItem& aItem, TInt aStartMs);
     void LeaveVideo();
     void VideoItemMenuL(const CUiItem& aItem);
     void VideoMenuL();
