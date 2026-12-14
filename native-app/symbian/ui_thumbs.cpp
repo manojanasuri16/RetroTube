@@ -79,6 +79,29 @@ void CUiThumbs::Evict()
         }
     }
 
+void CUiThumbs::TrimWide(TInt aKeep)
+    {
+    // free the least recently used large pictures; the entry keeps its file path
+    for (;;)
+        {
+        TInt n = 0, old = -1, oldK = -1;
+        for (TInt i = 0; i < iEntries.Count(); i++)
+            for (TInt k = 0; k < KSizes; k++)
+                {
+                // only the large (full width) ones count: row tiles are small like squares
+                if (!iEntries[i].iBmp[k] || !(iEntries[i].iSize[k] & KWide) ||
+                    SizeOf(iEntries[i].iSize[k]).iWidth < KBigWide) continue;
+                n++;
+                if (i == aKeep) continue;
+                if (old < 0 || iEntries[i].iUse < iEntries[old].iUse) { old = i; oldK = k; }
+                }
+        if (n <= KMaxWide || old < 0) return;
+        delete iEntries[old].iBmp[oldK];
+        iEntries[old].iBmp[oldK] = NULL;
+        iEntries[old].iSize[oldK] = 0;
+        }
+    }
+
 void CUiThumbs::Want(TThumbEntry& e, TInt aSize)
     {
     for (TInt k = 0; k < e.iNWant; k++)
@@ -195,7 +218,10 @@ void CUiThumbs::Kick()
         {
         UiLog(_L("thumb: decode start failed %d"), err);
         TInt i = iDecUrl ? Find(*iDecUrl) : best;
-        if (i >= 0) { iEntries[i].iState = EFailed; iEntries[i].iNWant = 0; }
+        // a cached file that was cleaned away (a large picture freed earlier is decoded
+        // again from it): fetch it again when it is next drawn
+        TBool gone = err == KErrNotFound || err == KErrPathNotFound;
+        if (i >= 0) { iEntries[i].iState = gone ? EIdle : EFailed; iEntries[i].iNWant = 0; }
         delete iDecoder; iDecoder = NULL;
         delete iDecoded; iDecoded = NULL;
         delete iDecUrl; iDecUrl = NULL;
@@ -210,16 +236,22 @@ void CUiThumbs::StartDecodeL(TInt aIdx)
     delete iDecUrl;
     iDecUrl = NULL;
     iDecUrl = e.iUrl->AllocL();
-    TInt want = 0;
+    TInt needW = 0, needH = 0;
     for (TInt k = 0; k < e.iNWant; k++)
-        if (e.iWant[k] > want) want = e.iWant[k];
+        {
+        TSize ws = SizeOf(e.iWant[k]);
+        if (ws.iWidth > needW) needW = ws.iWidth;
+        if (ws.iHeight > needH) needH = ws.iHeight;
+        }
     delete iDecoder;
     iDecoder = NULL;
     iDecoder = CImageDecoder::FileNewL(iFs, *e.iPath, CImageDecoder::EOptionAlwaysThread);
     TSize orig = iDecoder->FrameInfo().iOverallSizeInPixels;
-    TInt side = Min(orig.iWidth, orig.iHeight);
+    // the biggest reduction that still covers every wanted size (square: the short
+    // side; 16:9: the width and the height of the crop)
     TInt red = 0;
-    while (red < 3 && (side >> (red + 1)) >= want) red++;
+    while (red < 3 && (orig.iWidth >> (red + 1)) >= needW && (orig.iHeight >> (red + 1)) >= needH)
+        red++;
     TSize sz;
     if (iDecoder->ReducedSize(orig, red, sz) != KErrNone)
         sz = orig;
@@ -267,13 +299,21 @@ void CUiThumbs::FinishL()
     TInt i = Find(*iDecUrl);
     TThumbEntry& e = iEntries[i];
     TSize ds = iDecoded->SizeInPixels();
-    // centre square of the decoded picture (video thumbs are 16:9)
+    // centre square of the decoded picture (video thumbs are 16:9), or its centre 16:9
     TInt side = Min(ds.iWidth, ds.iHeight);
-    TRect src(TPoint((ds.iWidth - side) / 2, (ds.iHeight - side) / 2), TSize(side, side));
+    TRect sqSrc(TPoint((ds.iWidth - side) / 2, (ds.iHeight - side) / 2), TSize(side, side));
+    TInt cw = ds.iWidth, ch = ds.iWidth * 9 / 16;
+    if (ch > ds.iHeight) { ch = ds.iHeight; cw = ds.iHeight * 16 / 9; }
+    TRect wideSrc(TPoint((ds.iWidth - cw) / 2, (ds.iHeight - ch) / 2), TSize(cw, ch));
     TInt smallest = -1;
+    TBool anyWide = EFalse;
     for (TInt w = 0; w < e.iNWant; w++)
         {
         TInt s = e.iWant[w];
+        TBool wide = (s & KWide) != 0;
+        TSize ts = SizeOf(s);
+        const TRect& src = wide ? wideSrc : sqSrc;
+        if (wide) anyWide = ETrue;
         // a free slot (or replace the least useful one)
         TInt slot = -1;
         for (TInt k = 0; k < KSizes; k++)
@@ -281,23 +321,24 @@ void CUiThumbs::FinishL()
         if (slot < 0) { slot = w % KSizes; delete e.iBmp[slot]; e.iBmp[slot] = NULL; }
         CFbsBitmap* bmp = new (ELeave) CFbsBitmap;
         CleanupStack::PushL(bmp);
-        User::LeaveIfError(bmp->Create(TSize(s, s), iMode));
+        User::LeaveIfError(bmp->Create(ts, iMode));
         CFbsBitmapDevice* dev = CFbsBitmapDevice::NewL(bmp);
         CleanupStack::PushL(dev);
         CFbsBitGc* gc = NULL;
         User::LeaveIfError(dev->CreateContext(gc));
-        if (side == s)
+        if (src.Size() == ts)
             gc->BitBlt(TPoint(0, 0), iDecoded, src);
         else
-            gc->DrawBitmap(TRect(0, 0, s, s), iDecoded, src);
+            gc->DrawBitmap(TRect(TPoint(0, 0), ts), iDecoded, src);
         delete gc;
         CleanupStack::PopAndDestroy(dev);
         CleanupStack::Pop(bmp);
         e.iBmp[slot] = bmp;
         e.iSize[slot] = s;
-        if (smallest < 0 || s < e.iSize[smallest]) smallest = slot;
+        if (smallest < 0 || ts.iWidth < SizeOf(e.iSize[smallest]).iWidth) smallest = slot;
         }
     e.iNWant = 0;
+    if (anyWide) TrimWide(i);
     if (!e.iHasColor && smallest >= 0)
         {
         // average of a 5x5 grid (pys60 thumbs.color)

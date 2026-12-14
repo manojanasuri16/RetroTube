@@ -6,11 +6,12 @@
 
 const TInt KTileH = 256;
 const TInt KTileSlots = 18;       // 18 x 256 px = 4608 px of content kept painted
-const TInt KMaxRowItems = 20;
+const TInt KMaxRowItems = 12;     // a row's bitmap is as wide as all its cards
+const TInt KRowCard = 176;        // row card width (16:9 picture), U() units
 const TInt KMaxLikes = 2000;      // Liked music: load at most this many before a time sort
-const TUint32 KUiGreen = 0x3DDC97;
-const TUint32 KUiCardTint = 0x1F3D33;
-const TUint32 KUiSelTint = 0x173326;
+const TUint32 KUiGreen = 0xF1F1F1;     // the "on" look (Android: white with dark text)
+const TUint32 KUiCardTint = 0x272727;
+const TUint32 KUiSelTint = 0x2A2A2A;
 
 _LIT(KSep, " \x2022 ");
 
@@ -141,7 +142,7 @@ void CUiPage::SetQueryL(const TDesC& aQuery)
 
 const TDesC& CUiPage::Title() const
     {
-    _LIT(KHome, "Home"); _LIT(KExplore, "Explore"); _LIT(KLibrary, "Library"); _LIT(KSearch, "Search");
+    _LIT(KHome, "Home"); _LIT(KExplore, "Subscriptions"); _LIT(KLibrary, "You"); _LIT(KSearch, "Search");
     _LIT(KSettings, "Settings");
     switch (iType)
         {
@@ -238,9 +239,9 @@ void CUiPage::LibRowL(TInt aAct, TInt aArg, const TDesC& aTitle, const TDesC& aS
 void CUiPage::RowL(const CUiShelf* aShelf)
     {
     TInt n = Min(aShelf->iItems.Count(), KMaxRowItems);
-    TInt card = iView.U(140), gap = iView.U(12), x0 = iView.U(16);
+    TInt card = iView.U(KRowCard), gap = iView.U(12), x0 = iView.U(12);
     TInt w = x0 * 2 + n * (card + gap) - gap;
-    TInt h = iView.U(206);
+    TInt h = iView.U(4) + card * 9 / 16 + iView.U(80);
     CUiStrip* s = new (ELeave) CUiStrip(iBlocks.Count(), w, h);
     CleanupStack::PushL(s);
     iStrips.AppendL(s);
@@ -344,8 +345,14 @@ void CUiPage::StatusBlocksL(TInt aState, TInt aFeed)
     {
     if (aState == ELoadBusy)
         {
-        for (TInt i = 0; i < 7; i++)
-            AddL(EBSkel, iView.U(60)).iArg = i;
+        // feeds load as grey cards (Android), lists as grey rows
+        TBool cards = iType == EPageHome || iType == EPageExplore || iType == EPageSearch;
+        for (TInt i = 0; i < (cards ? 3 : 7); i++)
+            {
+            TUiBlock& b = AddL(EBSkel, cards ? StyleHeight(EStyleCard) : iView.U(60));
+            b.iArg = i;
+            b.iIcon = cards ? EStyleCard : EStyleRow;
+            }
         }
     else if (aState == ELoadError)
         {
@@ -408,22 +415,18 @@ void CUiPage::FeedBlocksL(TInt aFeed, TBool aDetail)
             else if (aDetail)
                 {
                 if (sh->iTitle->Length() && !first) AddL(EBTitle, iView.U(46)).iText = sh->iTitle;
+                // a playlist's own videos: compact rows; search and channel pages: big cards
+                TBool compact = iType == EPageDetail && iItem &&
+                                (iItem->iKind == EKindAlbum || iItem->iKind == EKindPlaylist);
                 for (TInt k = 0; k < n; k++)
-                    {
-                    TUiBlock& b = AddL(EBItem, iView.U(60));
-                    b.iItem = items[k]; b.iList = &items; b.iIndex = k;
-                    }
+                    ItemBlockL(items, k, compact);
                 }
             else
                 {
-                TUiBlock& t = AddL(EBTitle, iView.U(42));
-                t.iText = sh->iTitle;
-                if (n > 4) t.iShelf = sh;
-                for (TInt k = 0; k < n && k < 4; k++)
-                    {
-                    TUiBlock& b = AddL(EBItem, iView.U(60));
-                    b.iItem = items[k]; b.iList = &items; b.iIndex = k;
-                    }
+                // Home / Subscriptions: every video as a big card, like the Android app
+                if (sh->iTitle->Length()) AddL(EBTitle, iView.U(46)).iText = sh->iTitle;
+                for (TInt k = 0; k < n; k++)
+                    ItemBlockL(items, k, EFalse);
                 }
             }
         else
@@ -550,10 +553,7 @@ void CUiPage::BuildL()
             break;
             }
         for (TInt k = 0; k < iOwn.Count(); k++)
-            {
-            TUiBlock& r = AddL(EBItem, iView.U(60));
-            r.iItem = iOwn[k]; r.iList = &iOwn; r.iIndex = k;
-            }
+            ItemBlockL(iOwn, k, ETrue);
         break;
         }
     default:
@@ -742,8 +742,7 @@ void CUiPage::SongRowsL()
     {
     for (TInt k = 0; k < iSorted.Count(); k++)
         {
-        TUiBlock& r = AddL(EBItem, iView.U(60));
-        r.iItem = iSorted[k]; r.iList = &iSorted; r.iIndex = k;
+        TUiBlock& r = ItemBlockL(iSorted, k, ETrue);
         r.iAct = 1;                   // selectable
         r.iArg = iOrder[k];           // selection index (source order)
         }
@@ -783,7 +782,7 @@ void CUiPage::DrawSelBar(TUiPainter& aP)
     TBuf<24> dl;
     dl.Format(_L("Download %d"), iSelN);
     TInt py1 = r.iTl.iY + iView.U(7), py2 = r.iBr.iY - iView.U(7);
-    aP.RRect(d1, py1, r.iBr.iX - iView.U(7), py2, (py2 - py1) / 2, iSelN ? KUiGreen : 0x2E5A4A);
+    aP.RRect(d1, py1, r.iBr.iX - iView.U(7), py2, (py2 - py1) / 2, iSelN ? KUiGreen : 0x3A3A3A);
     aP.TextCentre((d1 + r.iBr.iX - iView.U(7)) / 2, ty, dl, 0x0A0A0A, iView.U(14), ETrue);
     }
 
@@ -930,6 +929,183 @@ void CUiPage::DrawRoundBtn(TUiPainter& aP, TInt cx, TInt cy, TInt aSize, TInt aI
         }
     }
 
+TInt CUiPage::ItemStyle(const CUiItem* aIt, TBool aCompact) const
+    {
+    if (!aIt) return EStyleRow;
+    switch (aIt->iKind)
+        {
+    case EKindArtist:
+        return EStyleChannel;
+    case EKindVideo:
+    case EKindSong:
+    case EKindPlaylist:
+    case EKindAlbum:
+        return aCompact ? EStyleCompact : EStyleCard;
+    default:
+        return EStyleRow;
+        }
+    }
+
+TInt CUiPage::StyleHeight(TInt aStyle) const
+    {
+    switch (aStyle)
+        {
+    case EStyleCard: return iView.W() * 9 / 16 + iView.U(98);
+    case EStyleCompact: return iView.U(100);
+    case EStyleChannel: return iView.U(96);
+    default: return iView.U(60);
+        }
+    }
+
+TUiBlock& CUiPage::ItemBlockL(const RPointerArray<CUiItem>& aList, TInt aK, TBool aCompact)
+    {
+    TInt st = ItemStyle(aList[aK], aCompact);
+    TUiBlock& b = AddL(EBItem, StyleHeight(st));
+    b.iItem = aList[aK]; b.iList = &aList; b.iIndex = aK;
+    b.iIcon = st;
+    return b;
+    }
+
+TBool CUiPage::IsPlaying(const CUiItem& aIt)
+    {
+    const CUiItem* cur = iView.Model().Current();
+    return cur && aIt.iId->Length() > 0 && *cur->iId == *aIt.iId;
+    }
+
+// the dark label on a thumbnail's bottom right corner: duration, LIVE, Upcoming, Playlist
+void CUiPage::Badge(TUiPainter& aP, const CUiItem& aIt, TInt x2, TInt y2)
+    {
+    TBuf<24> t;
+    TUint32 bg = 0x000000;
+    if (aIt.iBadge) t.Copy(aIt.iBadge->Left(20));
+    else if (aIt.iDurSecs > 0) UiFmtTime(aIt.iDurSecs, t);
+    else if (aIt.iKind == EKindPlaylist || aIt.iKind == EKindAlbum) t.Copy(_L("Playlist"));
+    if (!t.Length()) return;
+    _LIT(KLive, "LIVE");
+    if (t == KLive) bg = 0xCC0000;
+    TInt sz = iView.U(12);
+    TInt tw = aP.Width(t, sz, ETrue);
+    TInt pad = iView.U(4);
+    TInt ico = (aIt.iKind == EKindPlaylist || aIt.iKind == EKindAlbum) ? iView.U(16) : 0;
+    TInt x1 = x2 - tw - 2 * pad - ico, y1 = y2 - iView.U(18);
+    aP.RRect(x1, y1, x2, y2, iView.U(4), bg);
+    if (ico) aP.Icon(EIcQueue, x1 + pad + ico / 2 - iView.U(1), (y1 + y2) / 2, iView.U(11), 0xFFFFFF);
+    aP.Text(x1 + pad + ico, y1 + iView.U(2), t, 0xFFFFFF, sz, ETrue);
+    }
+
+// Android home feed card: full width 16:9 thumbnail, then the channel picture, a
+// two line title, "channel . views . age" and the vertical menu dots
+void CUiPage::DrawCard(TUiPainter& aP, const CUiItem& aIt, TInt y, TInt /*bh*/)
+    {
+    TInt w = iView.W();
+    TInt th = w * 9 / 16;
+    TBool playlist = aIt.iKind == EKindPlaylist || aIt.iKind == EKindAlbum;
+    if (playlist)
+        {
+        // the stacked look of a playlist: two thinner bars above the picture
+        aP.Rect(iView.U(28), y + iView.U(2), w - iView.U(28), y + iView.U(5), 0x3A3A3A);
+        aP.Rect(iView.U(18), y + iView.U(6), w - iView.U(18), y + iView.U(9), 0x555555);
+        TInt pw = w - iView.U(12) * 2;
+        iView.ArtWide(aP, &aIt, iView.U(12), y + iView.U(10), pw, iView.U(8), KUiBg);
+        Badge(aP, aIt, w - iView.U(20), y + iView.U(10) + pw * 9 / 16 - iView.U(8));
+        th = iView.U(10) + pw * 9 / 16;
+        }
+    else
+        {
+        iView.ArtWide(aP, &aIt, 0, y, w);
+        Badge(aP, aIt, w - iView.U(8), y + th - iView.U(8));
+        if (IsPlaying(aIt)) aP.Rect(0, y + th - iView.U(3), w, y + th, KUiRed);
+        }
+    TInt ty = y + th + iView.U(12);
+    TInt d = iView.U(36);
+    if (!playlist)
+        iView.Avatar(aP, aIt.iAvatar, *aIt.iArtist, iView.U(12), ty, d);
+    TInt tx = playlist ? iView.U(12) : iView.U(12) + d + iView.U(12);
+    TInt tw = w - tx - iView.U(40);
+    TUint32 tc = IsPlaying(aIt) ? KUiAcc : KUiFg;
+    TInt lines = aP.Wrap(*aIt.iTitle, tx, ty, tw, iView.U(15), tc, 2, EFalse, iView.U(20), ETrue);
+    if (lines < 1) lines = 1;
+    TBuf<200> sub;
+    if (aIt.iSub->Length()) sub.Copy(aIt.iSub->Left(160));
+    else if (aIt.iArtist->Length()) sub.Copy(aIt.iArtist->Left(120));
+    aP.TextFit(tx, ty + lines * iView.U(20) + iView.U(4), sub, KUiSub, iView.U(12), tw);
+    aP.Icon(EIcMore, w - iView.U(20), ty + iView.U(10), iView.U(16), KUiFg);
+    }
+
+// Android library / playlist row: a 16:9 picture with rounded corners on the left,
+// the title on two lines and the details under it
+void CUiPage::DrawCompact(TUiPainter& aP, const CUiItem& aIt, TInt y, TInt bh, TInt aSel)
+    {
+    TInt w = iView.W();
+    TInt x0 = iView.U(12);
+    if (aSel >= 0)
+        {
+        if (aSel) aP.Rect(0, y, w, y + bh, KUiSelTint);
+        TInt cx = iView.U(24), cy = y + bh / 2, r = iView.U(11);
+        if (aSel)
+            {
+            aP.Circle(cx, cy, r, KUiFg);
+            TPoint tick[3] = { TPoint(cx - r * 45 / 100, cy + r / 20), TPoint(cx - r / 10, cy + r * 40 / 100),
+                               TPoint(cx + r * 48 / 100, cy - r * 35 / 100) };
+            aP.Lines(tick, 3, 0x0F0F0F, Max(2, iView.U(3)));
+            }
+        else
+            aP.Ring(cx, cy, r, 0x555555, Max(2, iView.U(2)));
+        x0 = iView.U(44);
+        }
+    TInt aw = iView.U(aSel >= 0 ? 128 : 152);
+    TInt ah = aw * 9 / 16;
+    TInt ay = y + (bh - ah) / 2;
+    TUint32 bg = aSel > 0 ? KUiSelTint : KUiBg;
+    iView.ArtWide(aP, &aIt, x0, ay, aw, iView.U(8), bg);
+    Badge(aP, aIt, x0 + aw - iView.U(4), ay + ah - iView.U(4));
+    if (IsPlaying(aIt)) aP.Rect(x0 + iView.U(2), ay + ah - iView.U(3), x0 + aw - iView.U(2), ay + ah, KUiRed);
+    TInt tx = x0 + aw + iView.U(12);
+    TInt tw = w - tx - iView.U(aSel >= 0 ? 12 : 36);
+    TInt ty = ay;
+    TUint32 tc = IsPlaying(aIt) ? KUiAcc : KUiFg;
+    TInt lines = aP.Wrap(*aIt.iTitle, tx, ty, tw, iView.U(14), tc, 2, EFalse, iView.U(19), ETrue);
+    if (lines < 1) lines = 1;
+    TInt sy = ty + lines * iView.U(19) + iView.U(4);
+    // saved for offline (done: green; still loading: grey)
+    TInt dm = iSortable && aIt.IsTrack() ? iView.Model().DownloadMark(aIt) : 0;
+    TInt sx = tx;
+    if (dm)
+        {
+        aP.Icon(EIcDl, sx + iView.U(6), sy + iView.U(7), iView.U(13), dm == 2 ? KUiGreen : KUiSub);
+        sx += iView.U(16);
+        }
+    TBuf<200> sub;
+    if (aIt.iSub->Length()) sub.Copy(aIt.iSub->Left(160));
+    else if (aIt.iArtist->Length()) sub.Copy(aIt.iArtist->Left(120));
+    else if (!aIt.IsTrack()) sub.Copy(KindName(aIt.iKind));
+    // the details may take two short lines when the title used one
+    if (lines == 1)
+        aP.Wrap(sub, sx, sy, tw - (sx - tx), iView.U(12), KUiSub, 2, EFalse, iView.U(17), ETrue);
+    else
+        aP.TextFit(sx, sy, sub, KUiSub, iView.U(12), tw - (sx - tx));
+    if (aSel < 0) aP.Icon(EIcMore, w - iView.U(18), ty + iView.U(10), iView.U(16), KUiFg);
+    }
+
+// a channel in a list: a large round picture, the name and the details
+void CUiPage::DrawChannel(TUiPainter& aP, const CUiItem& aIt, TInt y, TInt bh)
+    {
+    TInt w = iView.W();
+    TInt d = iView.U(72);
+    TInt col = iView.U(152);              // centred in the column the compact rows use for pictures
+    TInt ax = iView.U(12) + (col - d) / 2;
+    const TDesC8* url = aIt.iAvatar ? aIt.iAvatar : aIt.iThumb;
+    iView.Avatar(aP, url, *aIt.iTitle, ax, y + (bh - d) / 2, d);
+    TInt tx = iView.U(12) + col + iView.U(12);
+    TInt tw = w - tx - iView.U(16);
+    TInt ty = y + bh / 2 - iView.U(20);
+    aP.TextFit(tx, ty, *aIt.iTitle, KUiFg, iView.U(15), tw);
+    TBuf<200> sub;
+    if (aIt.iSub->Length()) sub.Copy(aIt.iSub->Left(160));
+    else sub.Copy(KindName(aIt.iKind));
+    aP.Wrap(sub, tx, ty + iView.U(22), tw, iView.U(12), KUiSub, 2, EFalse, iView.U(17), ETrue);
+    }
+
 void CUiPage::DrawItem(TUiPainter& aP, const CUiItem& aIt, TInt y, TInt bh, TInt aSel)
     {
     TInt w = iView.W();
@@ -1023,8 +1199,17 @@ void CUiPage::DrawBlock(TUiPainter& aP, const TUiBlock& aB)
         break;
         }
     case EBItem:
-        DrawItem(aP, *aB.iItem, y, bh, iSelect && aB.iAct == 1 && aB.iArg < iSel.Count() ? iSel[aB.iArg] : -1);
+        {
+        TInt sel = iSelect && aB.iAct == 1 && aB.iArg < iSel.Count() ? iSel[aB.iArg] : -1;
+        switch (aB.iIcon)
+            {
+        case EStyleCard: DrawCard(aP, *aB.iItem, y, bh); break;
+        case EStyleCompact: DrawCompact(aP, *aB.iItem, y, bh, sel); break;
+        case EStyleChannel: DrawChannel(aP, *aB.iItem, y, bh); break;
+        default: DrawItem(aP, *aB.iItem, y, bh, sel); break;
+            }
         break;
+        }
     case EBActions:
         for (TInt i = 0; i < 2; i++)
             {
@@ -1059,6 +1244,15 @@ void CUiPage::DrawBlock(TUiPainter& aP, const TUiBlock& aB)
     case EBSkel:
         {
         TInt d = aB.iArg;
+        if (aB.iIcon == EStyleCard)
+            {
+            TInt th = w * 9 / 16;
+            aP.Rect(0, y, w, y + th, KUiChip);
+            aP.Circle(iView.U(30), y + th + iView.U(30), iView.U(18), KUiChip);
+            aP.RRect(iView.U(60), y + th + iView.U(14), w - iView.U(40 + 20 * (d % 3)), y + th + iView.U(28), iView.U(4), KUiChip);
+            aP.RRect(iView.U(60), y + th + iView.U(38), w - iView.U(150 + 14 * (d % 2)), y + th + iView.U(50), iView.U(4), KUiChip);
+            break;
+            }
         aP.RRect(iView.U(16), y + iView.U(6), iView.U(64), y + iView.U(54), iView.U(4), KUiCard2);
         aP.RRect(iView.U(76), y + iView.U(14), w - iView.U(60 + 18 * (d % 3)), y + iView.U(26), iView.U(5), KUiChip);
         aP.RRect(iView.U(76), y + iView.U(34), w - iView.U(140 + 14 * (d % 2)), y + iView.U(44), iView.U(5), KUiCard2);
@@ -1092,7 +1286,19 @@ void CUiPage::DrawBlock(TUiPainter& aP, const TUiBlock& aB)
         {
         if (!iItem) break;
         TInt a = iView.U(150);
-        iView.Art(aP, iItem, (w - a) / 2, y + iView.U(8), a);
+        if (iItem->iKind == EKindArtist)
+            {
+            // a channel: its round picture
+            TInt d = iView.U(128);
+            iView.Avatar(aP, iItem->iAvatar ? iItem->iAvatar : iItem->iThumb, *iItem->iTitle,
+                         (w - d) / 2, y + iView.U(8) + (a - d) / 2, d);
+            }
+        else
+            {
+            // a playlist or video: its 16:9 picture with rounded corners
+            TInt aw = a * 16 / 9;
+            iView.ArtWide(aP, iItem, (w - aw) / 2, y + iView.U(8), aw, iView.U(12), KUiBg);
+            }
         TInt ty = y + a + iView.U(16);
         aP.TextFit(iView.U(16), ty, *iItem->iTitle, KUiFg, iView.U(20), w - iView.U(130), ETrue);
         const TDesC& sub = iItem->iSub->Length() ? *iItem->iSub : *iItem->iArtist;
@@ -1147,7 +1353,8 @@ void CUiPage::PaintStrip(TUiPainter& aP, TInt aId, TInt aW, TInt aH)
     if (b.iKind != EBRow || !b.iList) return;
     HB_STAGE("strip paint");
     const RPointerArray<CUiItem>& items = *b.iList;
-    TInt card = iView.U(140), gap = iView.U(12), x0 = iView.U(16);
+    TInt card = iView.U(KRowCard), gap = iView.U(12), x0 = iView.U(12);
+    TInt ph = card * 9 / 16;
     TInt n = Min(items.Count(), KMaxRowItems);
     // thumbnails only for the cards on screen and about a screen to the right
     CUiStrip* st = b.iStrip;
@@ -1161,18 +1368,30 @@ void CUiPage::PaintStrip(TUiPainter& aP, TInt aId, TInt aW, TInt aH)
         TInt x = x0 + i * (card + gap);
         if (x >= aW) break;
         iView.BeginThumbScope(x + card > fx0 && x < fx1);
-        iView.Art(aP, &it, x, iView.U(4), card, it.iKind != EKindArtist);
+        const TDesC& sub = it.iSub->Length() ? *it.iSub : (it.iArtist->Length() ? *it.iArtist : KindName(it.iKind));
+        if (it.iKind == EKindArtist)
+            {
+            // a channel: round picture, name and details centred under it
+            TInt d = ph;
+            iView.Avatar(aP, it.iAvatar ? it.iAvatar : it.iThumb, *it.iTitle, x + (card - d) / 2, iView.U(4), d);
+            if (iView.ThumbMissed()) missed = ETrue;
+            iView.SetThumbFetch(ETrue);
+            TBuf<64> t;
+            aP.Fit(*it.iTitle, iView.U(14), card, EFalse, t);
+            aP.TextCentre(x + card / 2, iView.U(4) + ph + iView.U(10), t, KUiFg, iView.U(14));
+            aP.Fit(sub, iView.U(12), card, EFalse, t);
+            aP.TextCentre(x + card / 2, iView.U(4) + ph + iView.U(30), t, KUiSub, iView.U(12));
+            continue;
+            }
+        iView.ArtWide(aP, &it, x, iView.U(4), card, iView.U(8), KUiBg);
         if (iView.ThumbMissed()) missed = ETrue;
         iView.SetThumbFetch(ETrue);
-        if (it.iKind == EKindAlbum || it.iKind == EKindPlaylist)
-            {
-            TInt bx = x + card - iView.U(22), by = iView.U(4) + card - iView.U(22);
-            aP.Circle(bx, by, iView.U(15), 0x000000);
-            aP.Icon(EIcPlay, bx + iView.U(1), by, iView.U(13), KUiFg);
-            }
-        aP.TextFit(x, card + iView.U(12), *it.iTitle, KUiFg, iView.U(14), card, ETrue);
-        const TDesC& sub = it.iSub->Length() ? *it.iSub : (it.iArtist->Length() ? *it.iArtist : KindName(it.iKind));
-        aP.TextFit(x, card + iView.U(32), sub, KUiSub, iView.U(12), card);
+        Badge(aP, it, x + card - iView.U(4), iView.U(4) + ph - iView.U(4));
+        TInt lines = aP.Wrap(*it.iTitle, x, iView.U(4) + ph + iView.U(8), card - iView.U(20), iView.U(14), KUiFg,
+                             2, EFalse, iView.U(19), ETrue);
+        if (lines < 1) lines = 1;
+        aP.TextFit(x, iView.U(4) + ph + iView.U(12) + lines * iView.U(19), sub, KUiSub, iView.U(12), card - iView.U(20));
+        aP.Icon(EIcMore, x + card - iView.U(6), iView.U(4) + ph + iView.U(16), iView.U(14), KUiFg);
         }
     if (st) st->iMissing = missed;
     }
@@ -1286,16 +1505,21 @@ TBool CUiPage::HitTest(const TPoint& aPt, TUiAction& aAct)
             aAct.iType = EActSelRow; aAct.iArg = b.iArg;
             return ETrue;
             }
-        if (x >= w - iView.U(44))
-            { aAct.iType = EActItemMenu; aAct.iBox.iTl.iX = w - iView.U(44); }
+        {
+        // the menu dots: right edge (cards: only beside the text, under the picture)
+        TInt th = b.iIcon == EStyleCard ? w * 9 / 16 : 0;
+        TBool menu = b.iIcon != EStyleChannel && x >= w - iView.U(44) && aPt.iY >= top + th;
+        if (menu)
+            { aAct.iType = EActItemMenu; aAct.iBox.iTl.iX = w - iView.U(44); aAct.iBox.iTl.iY = top + th; }
         else
-            { aAct.iType = EActOpen; aAct.iBox.iBr.iX = w - iView.U(44); }
+            { aAct.iType = EActOpen; if (b.iIcon != EStyleCard) aAct.iBox.iBr.iX = w - iView.U(44); }
         aAct.iItem = b.iItem; aAct.iList = b.iList; aAct.iArg = b.iIndex;
         return ETrue;
+        }
     case EBRow:
         {
         TInt sx = x + b.iStrip->iScroll.Pos();
-        TInt card = iView.U(140), gap = iView.U(12), x0 = iView.U(16);
+        TInt card = iView.U(KRowCard), gap = iView.U(12), x0 = iView.U(12);
         if (sx < x0) return EFalse;
         TInt k = (sx - x0) / (card + gap);
         TInt inCard = (sx - x0) % (card + gap);
@@ -1643,20 +1867,23 @@ void CUiPage::ModelChanged(TInt aWhat, TInt aFeed)
 void CUiPage::ThumbReady(const TDesC8& aUrl)
     {
     if (!iBuilt) return;
-    if (iItem && *iItem->iThumb == aUrl)
+    if (iItem && (*iItem->iThumb == aUrl || (iItem->iAvatar && *iItem->iAvatar == aUrl)))
         for (TInt i = 0; i < iBlocks.Count(); i++)
             if (iBlocks[i].iKind == EBHeader)
                 iTiles->Invalidate(iBlocks[i].iY, iBlocks[i].iY + iBlocks[i].iH);
     for (TInt i = 0; i < iBlocks.Count(); i++)
         {
         const TUiBlock& b = iBlocks[i];
-        if (b.iKind == EBItem && *b.iItem->iThumb == aUrl)
+        if (b.iKind == EBItem && (*b.iItem->iThumb == aUrl || (b.iItem->iAvatar && *b.iItem->iAvatar == aUrl)))
             iTiles->Invalidate(b.iY, b.iY + b.iH);
         else if (b.iKind == EBRow && b.iStrip && !b.iStrip->iDirty)
             {
             TInt n = Min(b.iList->Count(), KMaxRowItems);
             for (TInt k = 0; k < n; k++)
-                if (*(*b.iList)[k]->iThumb == aUrl) { b.iStrip->iDirty = ETrue; break; }
+                {
+                const CUiItem* it = (*b.iList)[k];
+                if (*it->iThumb == aUrl || (it->iAvatar && *it->iAvatar == aUrl)) { b.iStrip->iDirty = ETrue; break; }
+                }
             }
         }
     }

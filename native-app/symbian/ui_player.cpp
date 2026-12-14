@@ -182,9 +182,10 @@ void CUiPlayer::ListItem(TUiPainter& aP, const CUiItem& aIt, TInt y, TInt bh, TU
     {
     TInt w = iView.W();
     if (aCur) aP.Rect(0, y, w, y + bh, UiBlend(Grad((iTopH + iBottomY) / 2), KUiFg, 100));
-    TInt a = iView.U(48);
-    iView.Art(aP, &aIt, iView.U(16), y + (bh - a) / 2, a);
-    TInt tx = iView.U(76), tw = w - tx - iView.U(44);
+    // a small 16:9 picture, like the Android up next list
+    TInt aw = iView.U(85), ah = aw * 9 / 16;
+    iView.ArtWide(aP, &aIt, iView.U(12), y + (bh - ah) / 2, aw);
+    TInt tx = iView.U(12) + aw + iView.U(10), tw = w - tx - iView.U(44);
     aP.TextFit(tx, y + (bh - iView.U(36)) / 2, *aIt.iTitle, KUiFg, iView.U(15), tw);
     const TDesC& sub = aIt.iArtist->Length() ? *aIt.iArtist : *aIt.iSub;
     aP.TextFit(tx, y + (bh - iView.U(36)) / 2 + iView.U(21), sub, aSub, iView.U(12), tw);
@@ -285,13 +286,23 @@ void CUiPlayer::RenderStaticL()
         p.Icon(EIcMore, w - iView.U(28), iView.U(28), iView.U(20), KUiFg);
         TInt a = iView.U(280);
         TInt ax = (w - a) / 2, ay = iView.U(58);
-        for (TInt k = 6; k > 0; k--)
+        if (it && it->IsTrack())
             {
-            TUint32 c = UiBlend(Grad(ay + a), 0x000000, 120 * (7 - k));
-            p.RRect(ax - k + iView.U(2), ay + k * 2, ax + a + k - iView.U(2), ay + a + k * 2, iView.U(8), c);
+            // a video: its 16:9 picture across the screen, centred in the art space
+            TInt pw = w - iView.U(32), ph = pw * 9 / 16;
+            TInt py = ay + (a - ph) / 2;
+            iView.ArtWide(p, it, iView.U(16), py, pw, iView.U(12), Grad(py));
             }
-        if (it) iView.Art(p, it, ax, ay, a);
-        else { p.RRect(ax, ay, ax + a, ay + a, iView.U(4), KUiCard2); p.Icon(EIcVideo, ax + a / 2, ay + a / 2, a / 2, KUiDim); }
+        else
+            {
+            for (TInt k = 6; k > 0; k--)
+                {
+                TUint32 c = UiBlend(Grad(ay + a), 0x000000, 120 * (7 - k));
+                p.RRect(ax - k + iView.U(2), ay + k * 2, ax + a + k - iView.U(2), ay + a + k * 2, iView.U(8), c);
+                }
+            if (it) iView.Art(p, it, ax, ay, a);
+            else { p.RRect(ax, ay, ax + a, ay + a, iView.U(4), KUiCard2); p.Icon(EIcVideo, ax + a / 2, ay + a / 2, a / 2, KUiDim); }
+            }
         TInt y = ay + a + iView.U(20);
         TUint32 bgc = Grad(y);
         TInt tw = w - iView.U(48) - iView.U(100);

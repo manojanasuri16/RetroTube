@@ -19,6 +19,7 @@ Item VToItem(const VItem& v)
     Item it;
     it.title = v.title;
     it.thumb = v.thumb;
+    it.avatar = v.avatar;
     it.artist = v.channel;
     switch (v.kind) {
     case VKVideo:

@@ -30,6 +30,7 @@ struct VItem {
     Str meta;        // "543K views · 3 years ago" / "1.2M subscribers" ...
     Str badge;       // "15:08", "11 videos", "LIVE" or ""
     Str thumb;       // JPEG URL (video: i.ytimg.com/vi/<id>/mqdefault.jpg)
+    Str avatar;      // channel picture URL (yt3.ggpht.com ...) or ""
     bool live;
     bool upcoming;   // a premiere or stream that has not started (not playable yet)
     int durSecs;     // DurSeconds(badge) for videos, else 0

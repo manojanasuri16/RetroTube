@@ -23,7 +23,12 @@ public:
     ~CUiThumbs();
     void SetSource(MUiThumbSource* aSource) { iSource = aSource; }
     // the cached aSize x aSize bitmap, or NULL (then it is fetched/decoded and
-    // ThumbReady(url) follows). aFetch = EFalse only looks.
+    // ThumbReady(url) follows). aFetch = EFalse only looks. aSize = Wide(w) asks
+    // for a w x w*9/16 picture (the centre 16:9 of the image) instead of a square.
+    enum { KWide = 0x10000 };
+    static TInt Wide(TInt aWidth) { return KWide | aWidth; }
+    static TSize SizeOf(TInt aKey)
+        { TInt w = aKey & 0xFFFF; return TSize(w, (aKey & KWide) ? w * 9 / 16 : w); }
     CFbsBitmap* Get(const TDesC8& aUrl, TInt aSize, TBool aFetch = ETrue);
     TBool Color(const TDesC8& aUrl, TUint32& aColor);
     // from the source
@@ -38,7 +43,9 @@ public:
     // the result happens here)
     void SetPaused(TBool aPaused);
 private:
-    enum { KSizes = 4, KMaxEntries = 160 };
+    // KMaxWide: large 16:9 pictures kept at once (a 360 px one is ~250 KB);
+    // older ones are freed and decoded again from the cached file when shown
+    enum { KSizes = 4, KMaxEntries = 160, KMaxWide = 12, KBigWide = 240 };
     enum TState { EIdle = 0, EFetching, EHavePath, EFailed };
     struct TThumbEntry
         {
@@ -58,6 +65,7 @@ private:
     TInt AddL(const TDesC8& aUrl);
     void FreeEntry(TThumbEntry& e);
     void Evict();
+    void TrimWide(TInt aKeep);
     void Want(TThumbEntry& e, TInt aSize);
     void Kick();
     void StartDecodeL(TInt aIdx);

@@ -119,6 +119,16 @@ private:
     void StringRowsL(TInt aWhich, TInt aMax);
     void DrawBlock(TUiPainter& aP, const TUiBlock& aB);
     void DrawItem(TUiPainter& aP, const CUiItem& aIt, TInt y, TInt bh, TInt aSel = -1);
+    // video item blocks in the Android YouTube styles (TUiBlock::iIcon holds the style)
+    enum { EStyleRow = 0, EStyleCard, EStyleCompact, EStyleChannel };
+    TInt ItemStyle(const CUiItem* aIt, TBool aCompact) const;
+    TInt StyleHeight(TInt aStyle) const;
+    TUiBlock& ItemBlockL(const RPointerArray<CUiItem>& aList, TInt aK, TBool aCompact);
+    void DrawCard(TUiPainter& aP, const CUiItem& aIt, TInt y, TInt bh);
+    void DrawCompact(TUiPainter& aP, const CUiItem& aIt, TInt y, TInt bh, TInt aSel);
+    void DrawChannel(TUiPainter& aP, const CUiItem& aIt, TInt y, TInt bh);
+    void Badge(TUiPainter& aP, const CUiItem& aIt, TInt x2, TInt y2);
+    TBool IsPlaying(const CUiItem& aIt);
     // sort + select
     TBool LikedPage() const;
     const TDesC& SortName(TInt i) const;

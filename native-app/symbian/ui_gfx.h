@@ -10,17 +10,19 @@
 #include <bitstd.h>
 
 // ---- theme (0xRRGGBB), same values as pys60/ui.py
-const TUint32 KUiBg    = 0x030303;
-const TUint32 KUiBar   = 0x030303;
+// the Android YouTube dark theme
+const TUint32 KUiBg    = 0x0F0F0F;
+const TUint32 KUiBar   = 0x0F0F0F;
 const TUint32 KUiChip  = 0x272727;
 const TUint32 KUiMini  = 0x212121;
 const TUint32 KUiCard  = 0x1C1C1C;
 const TUint32 KUiCard2 = 0x2C2C2C;
-const TUint32 KUiLine  = 0x222222;
-const TUint32 KUiFg    = 0xFFFFFF;
+const TUint32 KUiLine  = 0x272727;
+const TUint32 KUiFg    = 0xF1F1F1;
 const TUint32 KUiSub   = 0xAAAAAA;
 const TUint32 KUiDim   = 0x717171;
-const TUint32 KUiAcc   = 0xF0A030;
+const TUint32 KUiAcc   = 0x3EA6FF;      // links, the video playing now
+const TUint32 KUiRed   = 0xFF0000;      // logo, progress bars, LIVE
 const TUint32 KUiErr   = 0xFF7A7A;
 const TUint32 KUiTint  = 0x4A3A30;
 
@@ -33,7 +35,8 @@ enum TUiIcon
     EIcNone = 0, EIcPlay, EIcPause, EIcNext, EIcPrev, EIcSearch, EIcBack, EIcDown,
     EIcGear, EIcPerson, EIcMore, EIcHomeO, EIcExploreO, EIcLibraryO, EIcHeart, EIcHeartOn,
     EIcQueue, EIcShuffle, EIcPlus, EIcMinus, EIcRepeat, EIcRepeat1, EIcThumbUp, EIcThumbUpOn,
-    EIcThumbDown, EIcClose, EIcLogo, EIcVideo, EIcLibrary, EIcDl
+    EIcThumbDown, EIcClose, EIcLogo, EIcVideo, EIcLibrary, EIcDl,
+    EIcHomeF, EIcSubs, EIcSubsF, EIcYou, EIcYouF     // Android tab icons, outline and filled (F)
     };
 
 // Fonts by (pixel size, bold), fetched once from a bitmap device.

@@ -41,6 +41,13 @@ public:
     // thumbnail or placeholder in an s x s square
     void Art(TUiPainter& aP, const CUiItem* aItem, TInt x, TInt y, TInt s, TBool aRound = ETrue);
     void ArtUrl(TUiPainter& aP, const TDesC8& aUrl, TUint32 aColor, TInt x, TInt y, TInt s);
+    // a w x w*9/16 thumbnail (centre 16:9 of the picture) or placeholder; aRadius > 0
+    // rounds the corners into aBg
+    void ArtWide(TUiPainter& aP, const CUiItem* aItem, TInt x, TInt y, TInt w, TInt aRadius = 0,
+                 TUint32 aBg = 0);
+    // a round channel picture of diameter d at x, y: the item's avatar (or its
+    // thumbnail when aUseThumb), else a coloured circle with the first letter of aName
+    void Avatar(TUiPainter& aP, const TDesC8* aUrl, const TDesC& aName, TInt x, TInt y, TInt d);
     // painting far from the view: draw cached thumbnails only, note what was left out
     void SetThumbFetch(TBool aFetch) { iThumbFetch = aFetch; if (aFetch) iThumbMissed = EFalse; }
     void BeginThumbScope(TBool aFetch) { iThumbFetch = aFetch; iThumbMissed = EFalse; }
@@ -106,6 +113,10 @@ private:
     CUiCanvas* iBottom;
     CUiCanvas* iVeilWhite;
     CUiCanvas* iVeilMask;       // EGray256 at 0x40
+    enum { KMasks = 4 };
+    CUiCanvas* iCircleMask[KMasks];   // EGray2 white discs for round avatars, by size
+    CUiCanvas* CircleMask(TInt aSize);
+    void RoundCorners(TUiPainter& aP, TInt x, TInt y, TInt w, TInt h, TInt r, TUint32 aBg);
     TBool iTopDirty;
     TBool iBottomDirty;
     CUiThumbs* iThumbs;

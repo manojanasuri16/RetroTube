@@ -454,9 +454,51 @@ void TUiPainter::Icon(TInt aIcon, TInt cx, TInt cy, TInt s, TUint32 aCol)
         break;
         }
     case EIcLogo:
-        Circle(cx, cy, h, KUiAcc);
-        Circle(cx, cy, h * 3 / 10, KUiBg);
+        {
+        // the app's red rounded screen with a white play mark (aCol unused)
+        RRect(cx - h * 14 / 10, cy - h, cx + h * 14 / 10, cy + h, h * 45 / 100, KUiRed);
+        static const TInt p[] = {-380, -480, 520, 0, -380, 480};
+        IconPoly(p, 3, cx, cy, h, 0xFFFFFF, 1);
         break;
+        }
+    case EIcHomeF:
+        {
+        static const TInt a[] = {-800, -50, 0, -850, 800, -50, 800, 850, 250, 850, 250, 300,
+                                 -250, 300, -250, 850, -800, 850};
+        IconPoly(a, 9, cx, cy, h, aCol, 1);
+        break;
+        }
+    case EIcSubs:
+    case EIcSubsF:
+        {
+        // two lines above a screen with a play mark (filled: solid screen, dark mark)
+        IconRect(-550, -900, 550, -900 + Max(80, 1000 * w11 / Max(1, h)), cx, cy, h, aCol);
+        IconRect(-750, -650, 750, -650 + Max(80, 1000 * w11 / Max(1, h)), cx, cy, h, aCol);
+        static const TInt fr[] = {-900, -350, 900, -350, 900, 850, -900, 850, -900, -350};
+        static const TInt pl[] = {-250, -50, 350, 250, -250, 550};
+        if (aIcon == EIcSubsF)
+            {
+            IconRect(-900, -350, 900, 851, cx, cy, h, aCol);
+            IconPoly(pl, 3, cx, cy, h, 0x0F0F0F, 1);
+            }
+        else
+            {
+            IconLines(fr, 5, cx, cy, h, aCol, w11, 1);
+            IconPoly(pl, 3, cx, cy, h, aCol, 1);
+            }
+        break;
+        }
+    case EIcYou:
+    case EIcYouF:
+        {
+        // a person in a circle (the account picture)
+        if (aIcon == EIcYouF) Circle(cx, cy, h * 9 / 10, aCol);
+        else Ring(cx, cy, h * 9 / 10, aCol, w11);
+        TUint32 c = aIcon == EIcYouF ? 0x0F0F0F : aCol;
+        Circle(cx, cy - h * 22 / 100, h * 27 / 100, c);
+        RRect(cx - h * 50 / 100, cy + h * 15 / 100, cx + h * 50 / 100, cy + h * 58 / 100, h * 22 / 100, c);
+        break;
+        }
     case EIcVideo:
         {
         // a screen with a play mark

@@ -1,6 +1,6 @@
 # RetroTube phone test list (Nokia 808, Belle)
 
-Version under test: see `RT_VERSION` in `symbian/app.hrh` (this list: 0.2.0).
+Version under test: see `RT_VERSION` in `symbian/app.hrh` (this list: 0.3.0).
 Every run writes `E:\retrotube_log.txt` from its first line. After a test, copy that file
 to the PC (or send its last 200 lines) together with the test number and what you saw.
 
@@ -9,20 +9,28 @@ Mark each line: OK / FAIL (what happened) / SKIP.
 ## 0. Install
 1. Copy `dist/RetroTube-Native-<version>.sis` to `E:\Install\` (move older RetroTube
    installers to `E:\Install\old\`). Install it to E: (Mass memory).
-   Expect: installs without a certificate error (Open4All), "RetroTube" icon in the menu.
+   Expect: installs without a certificate error (Open4All), the new icon in the menu (a red
+   rounded screen with a white play button and two small antennas).
 2. Start it. Expect: the app opens on Home in portrait, the log file exists.
 3. If it asks for an access point, pick your WLAN or packet data one.
    Expect: it remembers the choice on the next start (`E:\retrotube_iap.txt`).
 
 ## 1. Signed out
 1. Home. Expect: a message that search works without an account and how to sign in.
-2. Search "nokia 808". Expect: a list of videos with titles, channels, durations,
-   thumbnails (square crops for now). Scrolling is smooth (kinetic).
+2. Search "nokia 808". Expect: big cards like the Android app: a full-width 16:9 picture with
+   the duration on its bottom right, then the round channel picture, a two-line title and
+   "channel . views . age". Scrolling stays smooth (kinetic); note any stutter while pictures load.
 3. Type slowly in search. Expect: suggestions appear under the box.
 4. Search chips All / Videos / Channels / Playlists / Latest. Expect: each changes the results.
 5. Scroll to the bottom of the results. Expect: more results load.
-6. Open a channel from the results. Expect: its videos.
-7. Open a playlist from the results. Expect: its videos.
+6. Open a channel from the results. Expect: its round picture on top and its videos as cards.
+7. Open a playlist from the results. Expect: its 16:9 picture on top and its videos as rows
+   with a 16:9 picture on the left.
+8. Look at the bars. Expect: the top bar shows the red logo and "RetroTube"; the bottom tabs are
+   Home, Subscriptions, You, with the open tab's icon filled; the mini player has a 16:9 picture
+   and a red progress line. Channels in the search results show as rows with a big round picture.
+9. Scroll a long result list down and back up (100+ videos with More). Expect: pictures come
+   back when you return, no blank grey cards that stay grey.
 
 ## 2. Watching (the main test)
 1. Tap a short video (2 to 5 minutes). Expect: the video screen, "Finding the stream",
@@ -58,17 +66,18 @@ Mark each line: OK / FAIL (what happened) / SKIP.
    also with the screen off and the app in the background. On the player screen the tabs
    are UP NEXT / DETAILS (the description) / RELATED; the menu's "Watch the video" opens it.
 3. Download video: a toast says where it goes. When done: "Saved F:\YT\<id>_360p.mp4".
-   Library > Downloaded videos lists it with its title; it plays with the network off.
+   You > Downloaded videos lists it with its title; it plays with the network off.
 4. Comments: the comments page opens with author, time and likes per comment.
 5. Sleep timer 15 minutes while a video plays. Expect: the video pauses after 15 minutes.
    "End of this video" stops autoplay after the current video.
 
 ## 4. Signed in
-1. Put your `cookie.txt` (Netscape format) in `E:\Data\RetroTube\`. Library > Sign in.
+1. Put your `cookie.txt` (Netscape format) in `E:\Data\RetroTube\`. You > Sign in.
    Expect: "Signed in as <your name>", Home fills with recommendations.
-2. Explore tab: your subscriptions' new videos (0.1.0 showed "network error -9" here).
-3. Library: History, Watch later, Liked videos, Your playlists, Channels each open a list.
-   Library and Settings show no music sections (no "Sound only", "Music on this phone",
+2. Subscriptions tab: your subscriptions' new videos as big cards (0.1.0 showed "network
+   error -9" here). Live and upcoming videos show LIVE (red) or Upcoming on the picture.
+3. You tab: History, Watch later, Liked videos, Your playlists, Channels each open a list
+   (16:9 rows). You and Settings show no music sections (no "Sound only", "Music on this phone",
    ListenBrainz or music folders).
 4. Like a video from the video menu, then check on youtube.com that it is liked.
    Remove the like again.

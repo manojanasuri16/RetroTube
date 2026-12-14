@@ -34,6 +34,8 @@ public:
     HBufC8* iParams;
     HBufC8* iRawTitle;
     HBufC8* iRawArtist;
+    HBufC8* iAvatar;      // channel picture URL (UTF-8), NULL = none
+    HBufC* iBadge;        // thumbnail badge: "LIVE", "Upcoming", "11 videos"; NULL = none
     TBool IsTrack() const { return iKind == EKindSong || iKind == EKindVideo; }
     };
 

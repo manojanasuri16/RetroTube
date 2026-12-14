@@ -553,7 +553,16 @@ void CVideoScreen::DrawButton(CWindowGc& aGc, TInt aBtn) const
 {
     const TRect& b = iBtn[aBtn];
     if (b.IsEmpty()) return;
-    if (iDown == aBtn) {
+    if (!iLandscape) {
+        // portrait: Android style round dark buttons (the play button white)
+        TInt d = Min(b.Width(), b.Height()) - 16;
+        TRect pill(b.Center() - TPoint(d / 2, d / 2), TSize(d, d));
+        aGc.SetPenStyle(CGraphicsContext::ENullPen);
+        aGc.SetBrushStyle(CGraphicsContext::ESolidBrush);
+        TBool play = aBtn == EBtnPlay;
+        aGc.SetBrushColor(iDown == aBtn ? TRgb(0x3f3f3f) : (play ? KText : TRgb(0x272727)));
+        aGc.DrawEllipse(pill);
+    } else if (iDown == aBtn) {
         aGc.SetPenStyle(CGraphicsContext::ENullPen);
         aGc.SetBrushStyle(CGraphicsContext::ESolidBrush);
         aGc.SetBrushColor(TRgb(0x404040));
@@ -572,6 +581,11 @@ void CVideoScreen::DrawButton(CWindowGc& aGc, TInt aBtn) const
         break;
     }
     case EBtnPlay:
+        if (!iLandscape && iDown != aBtn) {
+            // dark mark on the white button
+            aGc.SetPenColor(KBg);
+            aGc.SetBrushColor(KBg);
+        }
         if (iState == EPlaying) {
             aGc.SetPenStyle(CGraphicsContext::ENullPen);
             aGc.DrawRect(TRect(c + TPoint(-9, -12), c + TPoint(-3, 12)));

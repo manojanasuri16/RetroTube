@@ -4,10 +4,11 @@ A native YouTube client for the Nokia 808 PureView (Symbian Belle, 360x640 touch
 Avkon C++98 and built with the S60 3.2 SDK (CSL GCCE, gcce urel). No Python, no relay server,
 no PC needed at run time.
 
-Status: 0.2.0. 0.1.0 ran on the 808 (search and watching). 0.2.0 streams: a video starts
-after a few seconds of data while the rest loads, the seek bar works while playing, the Explore
-tab loads big subscription feeds, and the app shows video things only (no music sections).
-0.2.0 has not been built or run on the phone yet. The phone test list is `native-app/TEST.md`.
+Status: 0.3.0. 0.1.0 ran on the 808 (search and watching). 0.2.0 streams while it loads and
+seeks while playing. 0.3.0 looks like the Android YouTube app: a new icon, big 16:9 video cards
+with the channel picture on Home, Subscriptions, search and channels, 16:9 rows in playlists and
+the library, round channel pictures, and the Home / Subscriptions / You tabs.
+0.2.0 and 0.3.0 have not been run on the phone yet. The phone test list is `native-app/TEST.md`.
 
 - `native-app/core/` portable C++98: JSON, InnerTube requests and parsers (`ytv`), the
   fragmented-MP4 H.264 + AAC joiner (`mp4`), plus RetroYTM's `ytm`, `hls`, `id3`, `translit`.
@@ -49,6 +50,10 @@ plays in sync and seeks in the phone's own Videos app. Everything below still ne
 - `tests/mp4_check.sh` passes with ffmpeg 6.1.1 but reports "decoded frames differ" with the
   ffmpeg on the owner's PC (likely a decoder version difference; the phone test is what counts).
 
-Known gaps in 0.2.0: list thumbnails are square crops, Home has no topic chips, comments
+- Memory with many large 16:9 thumbnails (about 250 KB each; at most 12 large ones are kept,
+  older ones are decoded again from the cached file).
+
+Known gaps in 0.3.0: Home has no topic chips, the watch screen has no up next list under the
+video (it is on the background player screen), the You tab has no history row, comments
 show without replies, a streamed video is not kept in the cache (only Download video keeps it),
 browse requests have no field mask yet.

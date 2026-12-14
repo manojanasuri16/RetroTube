@@ -23,6 +23,7 @@ struct Item {
     Str artist;    // first artist name, may be ""
     Str dur;       // "3:45" or ""
     Str thumb;     // thumbnail URL, "" when none
+    Str avatar;    // channel picture URL (videos), "" when none
     Str plid;      // playlistId to play it in (album/playlist), may be ""
     Str params;    // mood / chip browse params
     unsigned long color;   // mood button colour (0xRRGGBB)

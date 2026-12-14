@@ -37,6 +37,8 @@ CUiItem::~CUiItem()
     delete iParams;
     delete iRawTitle;
     delete iRawArtist;
+    delete iAvatar;
+    delete iBadge;
     }
 
 static HBufC8* CopyOrNullL(const HBufC8* aS) { return aS ? aS->AllocL() : NULL; }
@@ -58,6 +60,8 @@ CUiItem* CUiItem::CloneL() const
     c->iParams = CopyOrNullL(iParams);
     c->iRawTitle = CopyOrNullL(iRawTitle);
     c->iRawArtist = CopyOrNullL(iRawArtist);
+    c->iAvatar = CopyOrNullL(iAvatar);
+    if (iBadge) c->iBadge = iBadge->AllocL();
     CleanupStack::Pop(c);
     return c;
     }

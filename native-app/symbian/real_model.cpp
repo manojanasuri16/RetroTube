@@ -248,6 +248,13 @@ CUiItem* CRealModel::ItemL(const yt::Item& aIt, const yt::Str* aThumb)
     it->iColor = (TUint32)aIt.color;
     if (!aIt.plid.empty()) it->iPlid = tc::Ptr8(aIt.plid).AllocL();
     if (!aIt.params.empty()) it->iParams = tc::Ptr8(aIt.params).AllocL();
+    if (!aIt.avatar.empty()) it->iAvatar = tc::Ptr8(aIt.avatar).AllocL();
+    if (aIt.kind != yt::KVideo || aIt.durSecs <= 0)
+        {
+        // live / upcoming videos and playlist counts get a badge on the thumbnail
+        const yt::Str& b = aIt.kind == yt::KVideo ? aIt.dur : yt::Str();
+        if (!b.empty()) it->iBadge = UiTextL(b.c_str());
+        }
     if (UiRomanizeOn())
         {
         it->iRawTitle = tc::Ptr8(aIt.title).AllocL();
@@ -368,7 +375,7 @@ void CRealModel::LoadHome()
         {
         // YouTube gives a signed-out visitor an empty home feed: say what to do instead
         SetFeedError(EFeedHome, _L("Search works without an account. For your home feed, put cookie.txt in "
-                                   "E:\\Data\\RetroTube and tap Library, then Sign in."), KNullDesC);
+                                   "E:\\Data\\RetroTube and tap You, then Sign in."), KNullDesC);
         return;
         }
     TPtrC8 chip(KNullDesC8);
@@ -787,7 +794,7 @@ void CRealModel::ServiceError(TInt aReq, TReqKind aKind, const TDesC& aMsg)
             {
             if (offline)
                 {
-                SetFeedError(f, _L("Offline: no network. "), _L("Your downloaded videos are in Library."));
+                SetFeedError(f, _L("Offline: no network. "), _L("Your downloaded videos are in the You tab."));
                 WentOffline();
                 }
             else SetFeedError(f, f == EFeedSearch ? _L("Search failed: ") : _L("Could not load: "), aMsg);

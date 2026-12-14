@@ -119,6 +119,10 @@ static void TestSearch() {
     CHECK_EQ(a.meta, "543K views \xC2\xB7 3 years ago");
     CHECK_EQ(a.thumb, "https://i.ytimg.com/vi/AUJFAx9rsVc/mqdefault.jpg");
     CHECK(!a.live);
+    CHECK(Has(a.avatar, "https://yt3.ggpht.com/"));
+    size_t nAv = 0;
+    for (size_t i = 0; i < f.items.size(); i++) if (Has(f.items[i].avatar, "https://")) nAv++;
+    CHECK(nAv == f.items.size());       // every search video has its channel picture
     CHECK_EQ(f.items[19].id, "PalH_bSSXKI");
 
     VFeed m;
@@ -329,7 +333,7 @@ static void CheckFeed(const char* name, size_t n, bool cont, VKind kind, bool wi
     if (f.items.size() != n) printf("  %s: %d items\n", name, (int)f.items.size());
     CHECK(f.items.size() == n);
     CHECK(f.cont.empty() != cont);
-    size_t bad = 0, nUp = 0;
+    size_t bad = 0, nUp = 0, nNoAv = 0;
     for (size_t i = 0; i < f.items.size(); i++) {
         const VItem& it = f.items[i];
         if (it.id.empty() || it.title.empty() || it.thumb.empty()) bad++;
@@ -337,7 +341,12 @@ static void CheckFeed(const char* name, size_t n, bool cont, VKind kind, bool wi
         else if (withChannel && (it.channel.empty() || it.channelId.empty())) bad++;
         else if (it.kind == VKVideo && (it.meta.empty() || (!it.live && !it.upcoming && it.durSecs <= 0))) bad++;
         if (it.upcoming) nUp++;
+        // playlist rows (Watch later) carry no channel picture; the app draws the initial instead
+        if (withChannel && it.kind == VKVideo && !Has(it.avatar, "https://") &&
+            !Has(Str(name), "watch_later")) nNoAv++;
     }
+    if (nNoAv) printf("  %s: %d videos without a channel picture\n", name, (int)nNoAv);
+    CHECK(nNoAv == 0);
     if (bad) printf("  %s: %d items incomplete\n", name, (int)bad);
     CHECK(bad == 0);
     if (!strcmp(name, "fixtures_signed_in/subscriptions.json")) CHECK(nUp == 3);   // three premieres

@@ -109,6 +109,7 @@ CUiView::~CUiView()
     delete iBottom;
     delete iVeilWhite;
     delete iVeilMask;
+    for (TInt i = 0; i < KMasks; i++) delete iCircleMask[i];
     delete iFonts;          // releases fonts on the font canvas device
     delete iFontCanvas;
     delete iToast;
@@ -500,6 +501,99 @@ void CUiView::Art(TUiPainter& aP, const CUiItem* aItem, TInt x, TInt y, TInt s, 
     ArtUrl(aP, *aItem->iThumb, aItem->iColor, x, y, s);
     }
 
+void CUiView::RoundCorners(TUiPainter& aP, TInt x, TInt y, TInt w, TInt h, TInt r, TUint32 aBg)
+    {
+    // paint the outside of each corner arc in the background colour
+    if (r < 2) return;
+    for (TInt i = 0; i < r; i++)
+        {
+        // row i from the top edge: the arc starts at dx = r - sqrt(r^2 - (r-i)^2)
+        TInt dy = r - i;
+        TInt dx = 0;
+        while ((r - dx) * (r - dx) + dy * dy > r * r && dx < r) dx++;
+        if (dx <= 0) continue;
+        aP.Rect(x, y + i, x + dx, y + i + 1, aBg);
+        aP.Rect(x + w - dx, y + i, x + w, y + i + 1, aBg);
+        aP.Rect(x, y + h - 1 - i, x + dx, y + h - i, aBg);
+        aP.Rect(x + w - dx, y + h - 1 - i, x + w, y + h - i, aBg);
+        }
+    }
+
+void CUiView::ArtWide(TUiPainter& aP, const CUiItem* aItem, TInt x, TInt y, TInt w, TInt aRadius,
+                      TUint32 aBg)
+    {
+    TInt h = w * 9 / 16;
+    CFbsBitmap* b = NULL;
+    TPtrC8 url(KNullDesC8);
+    if (aItem) url.Set(*aItem->iThumb);
+    if (url.Length() && url.Left(4) != _L8("ico:"))
+        {
+        b = iThumbs->Get(url, CUiThumbs::Wide(w), iThumbFetch);
+        if (!b && !iThumbFetch && !iThumbs->Failed(url)) iThumbMissed = ETrue;
+        }
+    if (b) aP.Image(b, x, y);
+    else
+        {
+        TUint32 c = aItem && aItem->iColor ? aItem->iColor : KUiCard2;
+        aP.Rect(x, y, x + w, y + h, c);
+        aP.Icon(EIcVideo, x + w / 2, y + h / 2, Min(h / 3, U(40)), KUiDim);
+        }
+    if (aRadius > 0) RoundCorners(aP, x, y, w, h, aRadius, aBg);
+    }
+
+CUiCanvas* CUiView::CircleMask(TInt aSize)
+    {
+    TInt free = -1;
+    for (TInt i = 0; i < KMasks; i++)
+        {
+        if (iCircleMask[i] && iCircleMask[i]->Size().iWidth == aSize) return iCircleMask[i];
+        if (!iCircleMask[i] && free < 0) free = i;
+        }
+    if (free < 0) { free = KMasks - 1; delete iCircleMask[free]; iCircleMask[free] = NULL; }
+    CUiCanvas* m = NULL;
+    TRAPD(err, m = CUiCanvas::NewL(TSize(aSize, aSize), EGray2));
+    if (err != KErrNone) return NULL;
+    CFbsBitGc& gc = m->Gc();
+    gc.SetPenStyle(CGraphicsContext::ENullPen);
+    gc.SetBrushStyle(CGraphicsContext::ESolidBrush);
+    gc.SetBrushColor(KRgbBlack);
+    gc.DrawRect(TRect(0, 0, aSize, aSize));
+    gc.SetBrushColor(KRgbWhite);
+    gc.SetPenStyle(CGraphicsContext::ESolidPen);
+    gc.SetPenColor(KRgbWhite);
+    gc.DrawEllipse(TRect(0, 0, aSize, aSize));
+    iCircleMask[free] = m;
+    return m;
+    }
+
+void CUiView::Avatar(TUiPainter& aP, const TDesC8* aUrl, const TDesC& aName, TInt x, TInt y, TInt d)
+    {
+    CFbsBitmap* b = NULL;
+    if (aUrl && aUrl->Length() && aUrl->Left(4) != _L8("ico:"))
+        {
+        b = iThumbs->Get(*aUrl, d, iThumbFetch);
+        if (!b && !iThumbFetch && !iThumbs->Failed(*aUrl)) iThumbMissed = ETrue;
+        }
+    CUiCanvas* m = b ? CircleMask(d) : NULL;
+    if (b && m)
+        {
+        aP.Gc().BitBltMasked(TPoint(x, y), b, TRect(0, 0, d, d), m->Bitmap(), EFalse);
+        return;
+        }
+    // a coloured disc with the first letter (Android's default channel picture)
+    static const TUint32 KCols[] = { 0x5C6BC0, 0x26A69A, 0xEF6C00, 0x8E24AA, 0x43A047, 0xD81B60, 0x546E7A };
+    TUint h = 0;
+    for (TInt i = 0; i < aName.Length(); i++) h = h * 31 + aName[i];
+    aP.Circle(x + d / 2, y + d / 2, d / 2, KCols[h % 7]);
+    if (aName.Length())
+        {
+        TBuf<1> c;
+        c.Append(TChar(TChar(aName[0]).GetUpperCase()));
+        TInt sz = Max(10, d * 45 / 100);
+        aP.TextCentre(x + d / 2, y + d / 2 - sz * 45 / 100, c, 0xFFFFFF, sz, ETrue);
+        }
+    }
+
 void CUiView::Veil(CFbsBitGc& aGc, const TRect& aBox)
     {
     TRect b = aBox;
@@ -559,7 +653,7 @@ void CUiView::RenderTop()
         TInt bx1 = x, bx2 = w - U(52);
         p.RRect(bx1, U(9), bx2, hh - U(9), U(19), KUiChip);
         p.Icon(EIcSearch, bx1 + U(20), hh / 2, U(18), KUiSub);
-        _LIT(KHint, "Search songs, artists...");
+        _LIT(KHint, "Search YouTube");
         if (pg->Query().Length())
             p.TextFit(bx1 + U(38), hh / 2 - U(9), pg->Query(), KUiFg, U(15), bx2 - bx1 - U(44));
         else
@@ -569,9 +663,9 @@ void CUiView::RenderTop()
         {
         if (!iStack.Count())
             {
-            p.Icon(EIcLogo, x + U(13), hh / 2, U(26), KUiAcc);
+            p.Icon(EIcLogo, x + U(16), hh / 2, U(22), KUiRed);
             _LIT(KName, "RetroTube");
-            p.Text(x + U(34), hh / 2 - U(11), KName, KUiFg, U(20), ETrue);
+            p.Text(x + U(36), hh / 2 - U(11), KName, KUiFg, U(20), ETrue);
             }
         else
             p.TextFit(x, hh / 2 - U(11), pg->Title(), KUiFg, U(20), w - x - U(100), ETrue);
@@ -596,10 +690,13 @@ void CUiView::RenderBottom()
         if (dur <= 0) dur = 1;
         TInt pos = Min(iModel.PositionMs(), dur);
         p.Rect(0, y1, w, y1 + U(2), 0x3A3A3A);
-        p.Rect(0, y1, (TInt)((TInt64)w * pos / dur), y1 + U(2), KUiFg);
+        p.Rect(0, y1, (TInt)((TInt64)w * pos / dur), y1 + U(2), KUiRed);
         TInt a = U(40);
         TInt ax = U(10), ay = y1 + (y2 - y1 - a) / 2;
-        Art(p, it, ax, ay, a);
+        // the video's 16:9 picture, like the Android mini player
+        TInt aw = a * 16 / 9;
+        ArtWide(p, it, ax - U(4), ay, aw, U(4), KUiMini);
+        a = aw - U(4);
         TInt tx = ax + a + U(10);
         TInt tw = w - tx - U(96);
         p.TextFit(tx, y1 + U(8), *it->iTitle, KUiFg, U(14), tw);
@@ -623,17 +720,18 @@ void CUiView::RenderBottom()
     TInt ty = U(52);
     p.Rect(0, ty, w, ty + U(56), KUiBar);
     p.Rect(0, ty, w, ty + 1, KUiLine);
-    _LIT(KHome, "Home"); _LIT(KExplore, "Explore"); _LIT(KLibrary, "Library");
+    // Android tabs: outline icons, filled on the open tab, small labels under them
+    _LIT(KHome, "Home"); _LIT(KSubs, "Subscriptions"); _LIT(KYou, "You");
     for (TInt i = 0; i < ETabCount; i++)
         {
-        const TDesC& label = i == 0 ? KHome() : (i == 1 ? KExplore() : KLibrary());
-        TInt icon = i == 0 ? EIcHomeO : (i == 1 ? EIcExploreO : EIcLibraryO);
+        const TDesC& label = i == 0 ? KHome() : (i == 1 ? KSubs() : KYou());
+        TBool on = iTab == i;
+        TInt icon = i == 0 ? (on ? EIcHomeF : EIcHomeO) : (i == 1 ? (on ? EIcSubsF : EIcSubs) : (on ? EIcYouF : EIcYou));
         TInt x1 = w * i / ETabCount, x2 = w * (i + 1) / ETabCount;
-        TBool on = iTab == i && iStack.Count() == 0;
-        TUint32 col = on ? KUiFg : KUiSub;
+        TUint32 col = KUiFg;
         TInt cx = (x1 + x2) / 2;
         p.Icon(icon, cx, ty + U(20), U(22), col);
-        p.TextCentre(cx, ty + U(36), label, col, U(11));
+        p.TextCentre(cx, ty + U(36), label, col, U(10));
         }
     }
 

@@ -140,6 +140,11 @@ static Str FirstSourceUrl(const Json& n) {
     return "";
 }
 
+static Str FullUrl(Str u) {
+    if (StartsWith(u, "//")) u = "https:" + u;
+    return u;
+}
+
 static Str LastThumbUrl(const Json& thumbs) {   // thumbnails[] or {thumbnails:[]}
     const Json& a = thumbs.isArr() ? thumbs : thumbs.get("thumbnails");
     if (!a.isArr() || !a.size()) return "";
@@ -327,6 +332,8 @@ static void AddVideoRenderer(const Json& v, VFeed& f) {
     if (v.has("upcomingEventData")) { it.upcoming = true; it.badge = "Upcoming"; }
     it.durSecs = DurSeconds(it.badge);
     it.thumb = VideoThumb(it.id);
+    it.avatar = FullUrl(FirstSourceUrl(v.get("channelThumbnailSupportedRenderers")));
+    if (it.avatar.empty()) it.avatar = FullUrl(FirstSourceUrl(v.get("channelThumbnail")));
     f.items.push_back(it);
 }
 
@@ -393,6 +400,8 @@ static void AddLockup(const Json& l, VFeed& f) {
         it.thumb = vid.empty() ? u : VideoThumb(vid);
         if (StartsWith(it.thumb, "//")) it.thumb = "https:" + it.thumb;
     }
+    if (it.kind == VKChannel) it.avatar = it.thumb;
+    else it.avatar = FullUrl(FirstSourceUrl(lm.get("image")));
     f.items.push_back(it);
 }
 
@@ -406,6 +415,7 @@ static void AddChannelRenderer(const Json& c, VFeed& f) {
     // the web client shows the handle in subscriberCountText and the subscribers in videoCountText
     it.meta = Join(VText(c.get("videoCountText")), VText(c.get("subscriberCountText")));
     it.thumb = LastThumbUrl(c.get("thumbnail"));
+    it.avatar = it.thumb;
     f.items.push_back(it);
 }
 
