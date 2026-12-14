@@ -1,6 +1,6 @@
 # RetroTube phone test list (Nokia 808, Belle)
 
-Version under test: see `RT_VERSION` in `symbian/app.hrh` (this list: 0.4.2).
+Version under test: see `RT_VERSION` in `symbian/app.hrh` (this list: 0.4.3).
 Every run writes `E:\retrotube_log.txt` from its first line. After a test, copy that file
 to the PC (or send its last 200 lines) together with the test number and what you saw.
 
@@ -92,6 +92,17 @@ Mark each line: OK / FAIL (what happened) / SKIP.
    from a bigger picture and are scaled smoothly).
 3. Rounded corners of the thumbnails: smooth.
 4. Scrolling Home while thumbnails load: note any stutter compared with 0.4.0.
+
+## 2d. Network on Wi-Fi (0.4.3)
+
+1. Connect the phone to Wi-Fi, then open RetroTube. Home loads, with no "No network connection".
+2. In the log, the `net: starting connection` lines name each access point tried and why
+   (chosen in settings, active connection, last used, saved Wi-Fi, other); `net: connection up,
+   IAP n` names the one that worked.
+3. Turn Wi-Fi off, open the app: "Offline: no network". Turn Wi-Fi back on and tap retry: it
+   loads within about 20 s.
+4. Settings, Access point: choose your Wi-Fi network. It loads with it. If the chosen one is out
+   of range, the app falls back to another access point instead of staying offline.
 
 ## 3. Video menu (the three dots)
 1. Quality: pick 480p. Expect: it downloads again at 480p and resumes near the same spot;

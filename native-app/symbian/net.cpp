@@ -24,8 +24,10 @@ const TInt KPollUs = 100000;
 const TInt KDnsSecs = 40;
 const TInt KConnectSecs = 40;
 const TInt KIoSecs = 60;
-const TInt KStartSecs = 20;        // RConnection::Start cap (worker thread)
-const TInt KOfflineBackoffSecs = 60; // after a failed start, fail fast for this long
+const TInt KStartSecs = 20;        // RConnection::Start cap (worker thread), first access point
+const TInt KStartNextSecs = 12;    // the same for each fallback access point
+const TInt KMaxStartTries = 5;     // access points tried per attempt
+const TInt KOfflineBackoffSecs = 20; // after every access point failed, fail fast for this long
 const TInt KWorkerStack = 0x10000;
 const TInt KWorkerHeapMin = 0x20000;
 // Files are opened EFileShareAny so the video stream can read a file while its next piece
@@ -96,6 +98,8 @@ static void CopyN(char* aDst, const TDesC8& aSrc)
 
 enum { W_RESOLVER, W_SOCKET, W_CONN };
 
+struct TIapList;
+
 class CWorker
 {
 public:
@@ -131,7 +135,7 @@ public:
     void CancelOp(TInt aWhich);
     TInt StartNet();
     TInt ReadIntFile(const TDesC& aPath);
-    TInt PickIap(TInt aRequested, const char** aHow);
+    void ListIaps(TInt aRequested, TIapList& aOut);
     void StopNet();
     void Entropy(unsigned char* aBuf, size_t aLen);
     void RunJob(TJob* aJob);
@@ -215,7 +219,30 @@ TInt CWorker::ReadIntFile(const TDesC& aPath)
     return v;
 }
 
-struct TIapScan { TInt iLast, iFirst, iWlan, iLastOk; };
+// Access point candidates, tried in order until one starts (prompt-free). Several are tried
+// because the first guess can be wrong: a saved IAP for a network that is out of range, a
+// mobile-data IAP without a data plan, or the "Easy WLAN" search entry, which never starts
+// without a prompt.
+struct TIapList
+{
+    enum { KMax = 8 };
+    TInt iId[KMax];
+    const char* iHow[KMax];
+    TInt iN;
+    void Add(TInt aId, const char* aHow)
+    {
+        if (aId <= 0 || iN >= KMax) return;
+        for (TInt i = 0; i < iN; i++) if (iId[i] == aId) return;
+        iId[iN] = aId; iHow[iN] = aHow; iN++;
+    }
+};
+
+struct TIapScan { TInt iLast, iLastOk; TInt iWlan[TIapList::KMax], iWlanN; TInt iOther[TIapList::KMax], iOtherN; };
+
+static TBool IsSearchEntry(const TDesC& aLowerName)
+{
+    return aLowerName.Find(_L("easy")) >= 0 || aLowerName.Find(_L("search")) >= 0;
+}
 
 static void ScanIapsL(CCommsDatabase* aDb, TIapScan& aOut)
 {
@@ -230,49 +257,47 @@ static void ScanIapsL(CCommsDatabase* aDb, TIapScan& aOut)
         if (e2 != KErrNone) bearer.Zero();
         name.LowerCase();
         if (name.Find(_L("mms")) >= 0 || name.Find(_L("wap")) >= 0) continue;
-        if (!aOut.iFirst) aOut.iFirst = (TInt)id;
-        if (!aOut.iWlan && (bearer.Find(_L("LAN")) >= 0 || name.Find(_L("wlan")) >= 0)) aOut.iWlan = (TInt)id;
+        TBool wlan = bearer.Find(_L("LAN")) >= 0 || name.Find(_L("wlan")) >= 0;
+        if (wlan && IsSearchEntry(name)) continue;          // Easy WLAN: always prompts
         if ((TInt)id == aOut.iLast) aOut.iLastOk = (TInt)id;
+        if (wlan) { if (aOut.iWlanN < TIapList::KMax) aOut.iWlan[aOut.iWlanN++] = (TInt)id; }
+        else if (aOut.iOtherN < TIapList::KMax) aOut.iOther[aOut.iOtherN++] = (TInt)id;
     }
     CleanupStack::PopAndDestroy(t);
 }
 
-// Prompt-free IAP choice: override file, SetIap, active connection, CommDB (last used, WLAN, any).
-TInt CWorker::PickIap(TInt aRequested, const char** aHow)
+// Order: override file, the user's choice, the phone's active connection, the last IAP that
+// worked, every saved Wi-Fi network, then the rest (mobile data). MMS/WAP entries are skipped.
+void CWorker::ListIaps(TInt aRequested, TIapList& aOut)
 {
-    TInt v = ReadIntFile(KIapOverride);
-    if (v > 0) { *aHow = "override file"; return v; }
-    if (aRequested > 0) { *aHow = "SetIap"; return aRequested; }
+    aOut.iN = 0;
+    aOut.Add(ReadIntFile(KIapOverride), "override file");
+    aOut.Add(aRequested, "chosen in settings");
     TUint count = 0;
     if (iConn.Open(iSs) == KErrNone) {
-        if (iConn.EnumerateConnections(count) == KErrNone && count > 0) {
-            TPckgBuf<TConnectionInfo> info;
-            if (iConn.GetConnectionInfo(1, info) == KErrNone && info().iIapId > 0) {
-                TInt id = (TInt)info().iIapId;
-                iConn.Close();
-                *aHow = "active connection";
-                return id;
+        if (iConn.EnumerateConnections(count) == KErrNone) {
+            for (TUint i = 1; i <= count; i++) {
+                TPckgBuf<TConnectionInfo> info;
+                if (iConn.GetConnectionInfo(i, info) == KErrNone && info().iIapId > 0)
+                    aOut.Add((TInt)info().iIapId, "active connection");
             }
         }
         iConn.Close();
     }
-    TInt last = ReadIntFile(KIapLast);
-    TInt first = 0, wlan = 0, lastOk = 0;
+    TIapScan sc;
+    sc.iLast = ReadIntFile(KIapLast); sc.iLastOk = 0; sc.iWlanN = 0; sc.iOtherN = 0;
     CCommsDatabase* db = NULL;
     TRAPD(err, db = CCommsDatabase::NewL(EDatabaseTypeIAP));
     if (err == KErrNone) {
-        TIapScan sc;
-        sc.iLast = last; sc.iFirst = 0; sc.iWlan = 0; sc.iLastOk = 0;
         TRAPD(err2, ScanIapsL(db, sc));
-        (void)err2;
-        first = sc.iFirst; wlan = sc.iWlan; lastOk = sc.iLastOk;
+        if (err2 != KErrNone) LogF("net: access point list read failed %d", err2);
+    } else {
+        LogF("net: CommDB open failed %d", err);
     }
     delete db;
-    if (lastOk) { *aHow = "last used"; return lastOk; }
-    if (wlan) { *aHow = "CommDB WLAN"; return wlan; }
-    if (first) { *aHow = "CommDB first"; return first; }
-    *aHow = "none found";
-    return 0;
+    aOut.Add(sc.iLastOk, "last used");
+    for (TInt i = 0; i < sc.iWlanN; i++) aOut.Add(sc.iWlan[i], "saved Wi-Fi");
+    for (TInt i = 0; i < sc.iOtherN; i++) aOut.Add(sc.iOther[i], "other");
 }
 
 TInt CWorker::StartNet()
@@ -289,30 +314,38 @@ TInt CWorker::StartNet()
             return iFailErr ? iFailErr : KErrNotReady;
     }
     iM->iRetryNow = 0;
-    const char* how = "";
-    TInt iap = PickIap(iJob->iIap, &how);
-    if (iap <= 0) {
+    TIapList list;
+    ListIaps(iJob->iIap, list);
+    if (list.iN == 0) {
         // never RConnection::Start() without an IAP: that may show the access point prompt
-        LogLine("net: offline (no access point found), retry in 60 s");
+        LogF("net: offline (no access point found), retry in %d s", KOfflineBackoffSecs);
         iFailTick = User::NTickCount();
         iFailErr = KErrNotFound;
         iM->iOffline = 1;
         return KErrNotFound;
     }
-    TInt err = iConn.Open(iSs);
-    if (err != KErrNone) { LogF("net: RConnection::Open failed %d", err); return err; }
-    iConnOpen = ETrue;
-    TRequestStatus st;
-    TCommDbConnPref pref;
-    LogF("net: starting connection, IAP %d (%s)", iap, how);
-    pref.SetIapId(iap);
-    pref.SetDialogPreference(ECommDbDialogPrefDoNotPrompt);
-    iConn.Start(pref, st);
-    err = Wait(st, KStartSecs, W_CONN);
-    if (err != KErrNone) {
+    TInt err = KErrNotFound;
+    TInt iap = 0;
+    const TInt tries = list.iN < KMaxStartTries ? list.iN : KMaxStartTries;
+    for (TInt k = 0; k < tries; k++) {
+        iap = list.iId[k];
+        err = iConn.Open(iSs);
+        if (err != KErrNone) { LogF("net: RConnection::Open failed %d", err); return err; }
+        iConnOpen = ETrue;
+        TRequestStatus st;
+        TCommDbConnPref pref;
+        LogF("net: starting connection, IAP %d (%s, %d of %d)", iap, list.iHow[k], k + 1, tries);
+        pref.SetIapId(iap);
+        pref.SetDialogPreference(ECommDbDialogPrefDoNotPrompt);
+        iConn.Start(pref, st);
+        err = Wait(st, k == 0 ? KStartSecs : KStartNextSecs, W_CONN);
+        if (err == KErrNone) break;
         StopNet();
         if (err == KErrCancel) return err;     // preempted / cancelled: not an offline sign
-        LogF("net: offline (connection start failed %d, IAP %d), retry in 60 s", err, iap);
+        LogF("net: IAP %d did not start (%d)", iap, err);
+    }
+    if (err != KErrNone) {
+        LogF("net: offline (no access point started, last error %d), retry in %d s", err, KOfflineBackoffSecs);
         iFailTick = User::NTickCount();
         iFailErr = err;
         iM->iOffline = 1;
@@ -323,7 +356,7 @@ TInt CWorker::StartNet()
     iConnUp = ETrue;
     iConnIap = iJob->iIap;
     iFreshConn = ETrue;
-    LogLine("net: connection up");
+    LogF("net: connection up, IAP %d", iap);
     if (iap > 0) {
         iFs.MkDirAll(KIapLast);
         RFile f;
