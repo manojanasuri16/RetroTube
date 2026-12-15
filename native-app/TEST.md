@@ -1,6 +1,6 @@
 # RetroTube phone test list (Nokia 808, Belle)
 
-Version under test: see `RT_VERSION` in `symbian/app.hrh` (this list: 0.4.5).
+Version under test: see `RT_VERSION` in `symbian/app.hrh` (this list: 0.4.6).
 Every run writes `E:\retrotube_log.txt` from its first line. After a test, copy that file
 to the PC (or send its last 200 lines) together with the test number and what you saw.
 
@@ -126,6 +126,13 @@ Mark each line: OK / FAIL (what happened) / SKIP.
    try again".
 10. The three dots menu, Comments: same as 7. On a video's own menu in a list (not playing):
    the old comments page opens.
+
+## 2f. Home at start (0.4.6)
+1. With cookie.txt in `E:\Data\RetroTube\`, close RetroTube fully and open it. Home shows
+   Loading, then your recommendations, with no Retry tap. The log has `boot: home feed`.
+2. Open it with Wi-Fi still connecting: if Home shows "Could not load", it tries again by
+   itself (log: `home: trying again by itself (1)`), up to three times.
+3. Without cookie.txt: Home shows the sign-in hint, as before.
 
 ## 3. Video menu (the three dots)
 1. Quality: pick 480p. Expect: it downloads again at 480p and resumes near the same spot;

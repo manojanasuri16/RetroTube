@@ -229,6 +229,9 @@ private:
     CUiThumbs* iUiThumbs;
     TBool iFg;
     TBool iStarted;
+    TBool iHomeWaiting;             // the view asked for Home before the start (sign-in) ran
+    TInt iHomeRetryIn;              // seconds before Home is tried again by itself (0 = not)
+    TInt iHomeRetries;
     TBool iOfflineSwitched;             // showed the phone's music once this session
 
     // feeds

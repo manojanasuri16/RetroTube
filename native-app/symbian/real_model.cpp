@@ -156,6 +156,12 @@ void CRealModel::StartL()
         SignIn(ETrue);
         }
     iStarted = ETrue;
+    if (iHomeWaiting)
+        {
+        iHomeWaiting = EFalse;
+        LogLine("boot: home feed");
+        LoadHome();
+        }
     RestoreResume();
     // start page: the downloaded videos when the last session had no network
     if (st.iLastOffline && iHost)
@@ -376,6 +382,18 @@ const TDesC& CRealModel::FeedError(TInt aFeed)
 
 void CRealModel::LoadHome()
     {
+    if (!iStarted)
+        {
+        // the first page asks while the app is still starting, before the cookie is read:
+        // show it loading and fetch it once the start has signed in
+        iHomeWaiting = ETrue;
+        iShelves[EFeedHome].ResetAndDestroy();
+        iState[EFeedHome] = ELoadBusy;
+        iReq[EFeedHome] = 0;
+        Notify(EChgFeed, EFeedHome);
+        return;
+        }
+    iHomeRetryIn = 0;
     if (!iSvc->SignedIn())
         {
         // YouTube gives a signed-out visitor an empty home feed: say what to do instead
@@ -537,7 +555,7 @@ void CRealModel::HomeReady(TInt aReq, const yt::Home& aHome, TBool aMore)
     RPointerArray<CUiShelf> sh;
     CleanupStack::PushL(TCleanupItem(ResetShelves, &sh));
     TRAPD(err, ShelvesL(aHome.shelves, sh, NULL));
-    if (err == KErrNone && sh.Count()) SetFeed(EFeedHome, sh, ELoadOk);
+    if (err == KErrNone && sh.Count()) { SetFeed(EFeedHome, sh, ELoadOk); iHomeRetries = 0; }
     CleanupStack::PopAndDestroy();
     if (err != KErrNone || iState[EFeedHome] != ELoadOk)
         SetFeedError(EFeedHome, _L("Could not load: "), err != KErrNone ? _L("out of memory") : _L("nothing found"));
@@ -829,6 +847,8 @@ void CRealModel::ServiceError(TInt aReq, TReqKind aKind, const TDesC& aMsg)
                 WentOffline();
                 }
             else SetFeedError(f, f == EFeedSearch ? _L("Search failed: ") : _L("Could not load: "), aMsg);
+            // Home tries again by itself a few times (the network is often still starting)
+            if (f == EFeedHome && iHomeRetries < 3) iHomeRetryIn = 8 * (iHomeRetries + 1);
             return;
             }
     TBuf<128> t;
@@ -2474,6 +2494,13 @@ TInt CRealModel::NetPending()
 void CRealModel::NetIdleTick()
     {
     VideoSleepTick();
+    if (iHomeRetryIn > 0 && --iHomeRetryIn == 0 && iState[EFeedHome] == ELoadError)
+        {
+        iHomeRetries++;
+        LogF("home: trying again by itself (%d)", iHomeRetries);
+        if (iSvc->Hub().Net().Offline()) iSvc->Hub().Net().RetryNow();
+        LoadHome();
+        }
     static TInt idle = 0;
     TBool playing = iPlayer && iPlayer->State() == EPlayPlaying;
     if (!playing || NetPending() > 0)
