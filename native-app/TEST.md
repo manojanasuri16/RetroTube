@@ -1,12 +1,14 @@
 # RetroTube phone test list (Nokia 808, Belle)
 
-Version under test: see `RT_VERSION` in `symbian/app.hrh` (this list: 0.4.6).
+Version under test: see `RT_VERSION` in `symbian/app.hrh` (this list: 0.4.7).
 Every run writes `E:\retrotube_log.txt` from its first line. After a test, copy that file
 to the PC (or send its last 200 lines) together with the test number and what you saw.
 
 Mark each line: OK / FAIL (what happened) / SKIP.
 
 ## 0. Install
+0. 0.4.7 has a new app UID. Remove RetroTube 0.4.6 or older first (Menu > Settings > App. mgr.).
+   If RetroGallery was installed before RetroTube, check it still opens; reinstall it if not.
 1. Copy `dist/RetroTube-Native-<version>.sis` to `E:\Install\` (move older RetroTube
    installers to `E:\Install\old\`). Install it to E: (Mass memory).
    Expect: installs without a certificate error (Open4All), the new icon in the menu (a red

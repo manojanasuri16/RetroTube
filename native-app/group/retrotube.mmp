@@ -1,10 +1,10 @@
-// RetroTube (Avkon C++), Nokia 808 Belle, built with the S60 3.2 SDK. UID 0xE7A3D509 (0xE7A3D5xx range, see UIDS.md).
+// RetroTube (Avkon C++), Nokia 808 Belle, built with the S60 3.2 SDK. UID 0xE7A3D50E (0xE7A3D5xx range, see UIDS.md).
 // One app: UI (ui_*, app) + service layer (service, adapters, settings, ...) + players (audio, video) + net + core.
 // No STL anywhere: core uses yt::Str / yt::Vec (MACRO YT_OWN_CONTAINERS).
 TARGET          retrotube.exe
 TARGETTYPE      exe
-UID             0x100039CE 0xE7A3D509
-SECUREID        0xE7A3D509
+UID             0x100039CE 0xE7A3D50E
+SECUREID        0xE7A3D50E
 VENDORID        0
 CAPABILITY      NetworkServices LocalServices ReadUserData WriteUserData UserEnvironment ReadDeviceData SwEvent
 EPOCSTACKSIZE   0x10000

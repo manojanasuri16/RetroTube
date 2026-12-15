@@ -22,7 +22,7 @@ cp "$O/retrotube.exe" "$S/sys/bin/"
 cp "$O/retrotube.rsc" "$O/retrotube_icon.mif" "$S/resource/apps/"
 cp "$O/retrotube_reg.rsc" "$S/private/10003a3f/import/apps/"
 mkdir -p dist
-"$PY" "$ENS" simplesis --uid=0xE7A3D509 --version="$VERSION" --caption="RetroTube" --vendor="RetroTube" \
+"$PY" "$ENS" simplesis --uid=0xE7A3D50E --version="$VERSION" --caption="RetroTube" --vendor="RetroTube" \
   --cert=cert/cert.pem --privkey=cert/key.pem "$S" "dist/RetroTube-Native-$VERSION.sis" </dev/null >build/simplesis.log 2>&1 \
   || { cat build/simplesis.log; exit 1; }
 echo "dist/RetroTube-Native-$VERSION.sis: $(wc -c <"dist/RetroTube-Native-$VERSION.sis") bytes"

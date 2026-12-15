@@ -32,7 +32,7 @@ when YouTube changes.
 
 ## Version history
 
-Status: 0.4.6. 0.1.0 ran on the 808 (search and watching). 0.2.0 streams while it loads and
+Status: 0.4.7. 0.1.0 ran on the 808 (search and watching). 0.2.0 streams while it loads and
 seeks while playing. 0.3.0 looks like the Android YouTube app: a new icon, big 16:9 video cards
 with the channel picture on Home, Subscriptions, search and channels, 16:9 rows in playlists and
 the library, round channel pictures, and the Home / Subscriptions / You tabs. 0.4.0 does the same
@@ -57,7 +57,8 @@ in the list under the video, with a close button, instead of a separate page tha
 video; the comments box shows the count and the first comment once they are loaded. 0.4.6: Home loads by itself at start with cookie.txt
 in place (the first page asked for it before the start had read the cookie, so it showed the
 sign-in hint until Retry), and when Home fails on a network error it tries again by itself after
-8, 16 and 24 s.
+8, 16 and 24 s. 0.4.7: new app UID 0xE7A3D50E, because 0xE7A3D509 already belonged to another app
+(RetroGallery). Remove RetroTube 0.4.6 or older from the phone before installing 0.4.7.
 0.2.0 to 0.4.2 ran on the phone; 0.4.3 to 0.4.6 have not yet. The phone test list is `native-app/TEST.md`.
 
 - `native-app/core/` portable C++98: JSON, InnerTube requests and parsers (`ytv`), the
@@ -96,14 +97,13 @@ plays in sync and seeks in the phone's own Videos app. Everything below still ne
 - The RemCon volume keys reaching the video screen after each re-registration.
 - The signed-in requests (Home, Subscriptions, library, like) with a live cookie; the field
   masks were only checked against captured answers.
-- That the UID 0xE7A3D509 is free in UIDS.md of the owner's other apps.
 - `tests/mp4_check.sh` passes with ffmpeg 6.1.1 but reports "decoded frames differ" with the
   ffmpeg on the owner's PC (likely a decoder version difference; the phone test is what counts).
 
 - Memory with many large 16:9 thumbnails (about 250 KB each; at most 12 large ones are kept,
   older ones are decoded again from the cached file).
 
-Known gaps in 0.4.6: Home has no topic chips, the You tab has no history row, Share and Clip
+Known gaps in 0.4.7: Home has no topic chips, the You tab has no history row, Share and Clip
 are not on the watch screen, comments
 show without replies (the first 20 only, no "more"), tapping the channel on the watch screen still
 stops the video (no mini player yet), a streamed video is not kept in the cache (only Download video keeps it),

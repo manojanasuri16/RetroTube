@@ -1,7 +1,7 @@
 #include <appinfo.rh>
 #include <retrotube.rsg>
 UID2 KUidAppRegistrationResourceFile
-UID3 0xE7A3D509
+UID3 0xE7A3D50E
 RESOURCE APP_REGISTRATION_INFO
     {
     app_file = "retrotube";

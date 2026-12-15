@@ -1,4 +1,4 @@
-// app: Avkon application shell for RetroTube (from RetroYTM native) (UID 0xE7A3D509).
+// app: Avkon application shell for RetroTube (from RetroYTM native) (UID 0xE7A3D50E).
 // Full screen (no status pane, no softkeys), portrait, touch compatible.
 // Runs on CRealModel (service + player); with the UI test flag file it runs on
 // CUiFakeModel + the stub thumbnails and opens the scroll test.
@@ -8,7 +8,7 @@
 #include <akndoc.h>
 #include <aknappui.h>
 
-const TUid KUidRetroYtmN = { 0xE7A3D509 };
+const TUid KUidRetroYtmN = { 0xE7A3D50E };
 class CUiView;
 class CUiFakeModel;
 class CUiStubThumbSource;
