@@ -1,6 +1,6 @@
 # RetroTube phone test list (Nokia 808, Belle)
 
-Version under test: see `RT_VERSION` in `symbian/app.hrh` (this list: 0.4.4).
+Version under test: see `RT_VERSION` in `symbian/app.hrh` (this list: 0.4.5).
 Every run writes `E:\retrotube_log.txt` from its first line. After a test, copy that file
 to the PC (or send its last 200 lines) together with the test number and what you saw.
 
@@ -81,9 +81,7 @@ Mark each line: OK / FAIL (what happened) / SKIP.
 7. Autoplay switch: turn it off and let a video end. Expect: the next one does not start.
 8. Download, Background play, Quality, Sleep timer, Comments buttons: each does what the old
    menu did (the three dots at the top still have the menu).
-9. Landscape (full screen corners): only the picture while it plays. Tap: it pauses and a
-   top bar with the title and a seek line above the bottom buttons show; Back returns to
-   portrait.
+9. Landscape (full screen corners): only the picture while it plays. See 2e for taps.
 
 ## 2c. Smooth drawing (0.4.1)
 1. Round buttons, the Subscribe pill, channel pictures and the tab icons: the curved and
@@ -106,6 +104,29 @@ Mark each line: OK / FAIL (what happened) / SKIP.
 5. If it still says no network, send the log: lines with `RConnection::Open failed` and
    `phone RAM free` show whether the phone was short of memory.
 
+## 2e. Full screen taps and comments (0.4.5)
+1. Full screen, playing: tap the picture. The top and bottom strips show over it and the video
+   keeps playing (it does not pause). The play button on the bottom strip shows pause.
+2. Leave them: after about 4 s they go and the whole picture shows again. Tap again while they
+   show: they go at once.
+3. Tap pause on the strip: it pauses and the strips stay. Tap play: it plays on; the strips go
+   after about 4 s.
+4. Double tap the left or right third: it jumps 10 s back or forward, keeps playing, and the
+   strips show "- 10 seconds" or "+ 10 seconds".
+5. Drag the seek line while the strips show: it moves while playing.
+6. Note whether the picture flickers or stops when the strips appear or go (the picture is
+   clipped to the band between them while they show).
+7. Portrait, playing: tap Comments under the video. The list under the video turns into
+   "Comments" with the count and an X; "Loading comments", then the comments (picture letter,
+   "@name  age  likes  replies", the text). The video keeps playing above.
+8. Scroll the comments, then tap the X (or the back key): the list comes back where it was.
+   Tap Comments again: they show at once (not loaded again). The Comments box now shows the
+   count and the first comment.
+9. With the network off, open comments on a downloaded video: "Offline: no network" and "Tap to
+   try again".
+10. The three dots menu, Comments: same as 7. On a video's own menu in a list (not playing):
+   the old comments page opens.
+
 ## 3. Video menu (the three dots)
 1. Quality: pick 480p. Expect: it downloads again at 480p and resumes near the same spot;
    the label shows 480p. Pick 720p once (note whether the phone plays it smoothly).
@@ -115,7 +136,7 @@ Mark each line: OK / FAIL (what happened) / SKIP.
    are UP NEXT / DETAILS (the description) / RELATED; the menu's "Watch the video" opens it.
 3. Download video: a toast says where it goes. When done: "Saved F:\YT\<id>_360p.mp4".
    You > Downloaded videos lists it with its title; it plays with the network off.
-4. Comments: the comments page opens with author, time and likes per comment.
+4. Comments: they open under the video, as in 2e.
 5. Sleep timer 15 minutes while a video plays. Expect: the video pauses after 15 minutes.
    "End of this video" stops autoplay after the current video.
 

@@ -4,7 +4,7 @@ A native YouTube client for the Nokia 808 PureView (Symbian Belle, 360x640 touch
 Avkon C++98 and built with the S60 3.2 SDK (CSL GCCE, gcce urel). No Python, no relay server,
 no PC needed at run time.
 
-Status: 0.4.4. 0.1.0 ran on the 808 (search and watching). 0.2.0 streams while it loads and
+Status: 0.4.5. 0.1.0 ran on the 808 (search and watching). 0.2.0 streams while it loads and
 seeks while playing. 0.3.0 looks like the Android YouTube app: a new icon, big 16:9 video cards
 with the channel picture on Home, Subscriptions, search and channels, 16:9 rows in playlists and
 the library, round channel pictures, and the Home / Subscriptions / You tabs. 0.4.0 does the same
@@ -23,8 +23,11 @@ active connections, the last one that worked, every saved Wi-Fi network, then mo
 skips the Easy WLAN search entry, and retries after 20 s instead of 60 s. 0.4.4: the 0.4.2 log
 showed the real failure, RConnection::Open returning -4 (no memory) on every request, so the app
 now reconnects to the socket server and tries again, and logs the phone's free RAM if it still
-fails.
-0.2.0 to 0.4.2 ran on the phone; 0.4.3 and 0.4.4 have not yet. The phone test list is `native-app/TEST.md`.
+fails. 0.4.5: in full screen a tap no longer pauses; it shows the controls over the picture for
+4 s while the video plays on (pause is on them, another tap hides them), and the comments open
+in the list under the video, with a close button, instead of a separate page that stopped the
+video; the comments box shows the count and the first comment once they are loaded.
+0.2.0 to 0.4.2 ran on the phone; 0.4.3 to 0.4.5 have not yet. The phone test list is `native-app/TEST.md`.
 
 - `native-app/core/` portable C++98: JSON, InnerTube requests and parsers (`ytv`), the
   fragmented-MP4 H.264 + AAC joiner (`mp4`), plus RetroYTM's `ytm`, `hls`, `id3`, `translit`.
@@ -69,7 +72,8 @@ plays in sync and seeks in the phone's own Videos app. Everything below still ne
 - Memory with many large 16:9 thumbnails (about 250 KB each; at most 12 large ones are kept,
   older ones are decoded again from the cached file).
 
-Known gaps in 0.4.4: Home has no topic chips, the You tab has no history row, Share and Clip
+Known gaps in 0.4.5: Home has no topic chips, the You tab has no history row, Share and Clip
 are not on the watch screen, comments
-show without replies, a streamed video is not kept in the cache (only Download video keeps it),
+show without replies (the first 20 only, no "more"), tapping the channel on the watch screen still
+stops the video (no mini player yet), a streamed video is not kept in the cache (only Download video keeps it),
 browse requests have no field mask yet.

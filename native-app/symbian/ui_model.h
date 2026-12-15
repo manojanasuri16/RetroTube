@@ -167,7 +167,7 @@ enum TUiStrings { EStrRecent = 0, EStrSuggest, EStrChips };
 enum TUiWatchBtn
     {
     EWBLike = 0, EWBDislike, EWBSubscribe, EWBChannel, EWBDownload, EWBListen, EWBSave,
-    EWBQuality, EWBComments, EWBSleep, EWBAutoplay
+    EWBQuality, EWBComments, EWBSleep, EWBAutoplay, EWBCommentsClose
     };
 
 class CUiWatchInfo : public CBase
@@ -195,6 +195,11 @@ public:
     TBool iLoaded;        // the watch page answered (views, channel...)
     TBool iNextLoading;   // up next still coming
     const RPointerArray<CUiItem>* iNext;   // up next (not owned)
+    // the comments, shown in place of the list while the video plays on
+    TBool iComments;      // open
+    TInt iCommentsState;  // TUiLoad
+    HBufC* iCommentsMsg;  // the count ("5,271"), or why they did not load
+    const RPointerArray<CUiItem>* iCommentList;   // not owned: title = text, sub = "author . age . likes"
     };
 
 // What the model may ask of the view (CUiView implements it).

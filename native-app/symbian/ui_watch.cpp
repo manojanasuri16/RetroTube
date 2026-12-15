@@ -10,6 +10,7 @@ const TUint32 KPill = 0x272727;
 const TUint32 KPillDown = 0x3F3F3F;
 
 enum { EPressDesc = 0, EPressBtn, EPressOpen, EPressMenu };
+const TInt KComMaxLines = 14;       // a long comment shows its start
 
 CUiWatch* CUiWatch::NewL(CUiView& aView)
     {
@@ -124,9 +125,26 @@ void CUiWatch::SetInfo(const CUiWatchInfo* aInfo)
         iPillScroll.SetPos(0);
         iExpanded = EFalse;
         iPressAct = -1;
+        iShowingComments = EFalse;
+        iMainScroll = 0;
         // the poster for the loading screen (fetched here, never while drawing)
         if (iInfo->iItem->iThumb->Length())
             iView.Thumbs().Get(*iInfo->iItem->iThumb, CUiThumbs::Wide(iView.W()), ETrue);
+        }
+    TBool com = aInfo->iComments;
+    if (com != iShowingComments)
+        {
+        // into the comments: from their top; back: where the list was
+        iShowingComments = com;
+        iScroll.Stop();
+        iPressAct = -1;
+        iDown = EFalse;
+        if (com) { iMainScroll = iScroll.Pos(); iScroll.SetPos(0); }
+        Rebuild();
+        if (!com) iScroll.SetPos(iMainScroll);
+        if (iTiles) iTiles->InvalidateAll();
+        Kick();
+        return;
         }
     Rebuild();
     }
@@ -220,6 +238,7 @@ void CUiWatch::BuildL()
     iTotal = 0;
     if (!iInfo || !iInfo->iItem || !iCanvas) return;
     TUiPainter p(iCanvas->Gc(), iView.Fonts(), iSize.iWidth);
+    if (iInfo->iComments) { BuildCommentsL(p); return; }
     TInt w = iSize.iWidth;
     TInt y = 0;
     TRow r;
@@ -290,6 +309,107 @@ void CUiWatch::BuildL()
     iScroll.SetMax(Max(0, iTotal - ViewH()));
     }
 
+// ------------------------------------------------------------------ the comments
+const CUiItem* CUiWatch::CommentItem(TInt aK) const
+    {
+    if (!iInfo || !iInfo->iCommentList || aK < 0 || aK >= iInfo->iCommentList->Count()) return NULL;
+    return (*iInfo->iCommentList)[aK];
+    }
+
+// a comment's text, one paragraph per line break, wrapped beside its picture
+TInt CUiWatch::CommentLines(TUiPainter& aP, const CUiItem& aIt, TBool aDraw, TInt y)
+    {
+    TPtrC all(aIt.iTitle->Left(3000));
+    TInt x = U(52);
+    TInt w = iSize.iWidth - x - U(12);
+    TInt step = U(18);
+    TInt n = 0;
+    while (all.Length() && n < KComMaxLines)
+        {
+        TInt nl = all.Locate('\n');
+        TPtrC para = nl >= 0 ? all.Left(nl) : all;
+        if (para.Length() == 0) { if (n > 0) n++; }
+        else n += aP.Wrap(para, x, y + n * step, w, U(13), KUiFg, KComMaxLines - n, EFalse, step, aDraw);
+        if (nl < 0) break;
+        all.Set(all.Mid(nl + 1));
+        }
+    return Max(1, n);
+    }
+
+void CUiWatch::BuildCommentsL(TUiPainter& aP)
+    {
+    TInt y = 0;
+    TRow r;
+    r.iKind = ERowComHead; r.iY = y; r.iH = U(56); r.iArg = 0;
+    iRows.AppendL(r); y += r.iH;
+    TInt n = iInfo->iCommentsState == ELoadOk && iInfo->iCommentList ? iInfo->iCommentList->Count() : 0;
+    for (TInt k = 0; k < n; k++)
+        {
+        const CUiItem* it = CommentItem(k);
+        if (!it) continue;
+        TInt lines = CommentLines(aP, *it, EFalse, 0);
+        r.iKind = ERowComment; r.iY = y; r.iH = U(34) + lines * U(18) + U(14); r.iArg = k;
+        iRows.AppendL(r); y += r.iH;
+        }
+    if (n == 0)
+        {
+        r.iKind = ERowComMsg; r.iY = y; r.iH = U(72); r.iArg = 0;
+        iRows.AppendL(r); y += r.iH;
+        }
+    iTotal = y + U(16);
+    iScroll.SetMax(Max(0, iTotal - ViewH()));
+    }
+
+void CUiWatch::PaintComHead(TUiPainter& aP, TInt y)
+    {
+    TInt w = iSize.iWidth;
+    aP.Text(U(12), y + U(16), _L("Comments"), KUiFg, U(16), ETrue);
+    if (iInfo->iCommentsState == ELoadOk && iInfo->iCommentsMsg && iInfo->iCommentsMsg->Length())
+        {
+        TInt tw = aP.Width(_L("Comments"), U(16), ETrue);
+        aP.TextFit(U(12) + tw + U(8), y + U(19), *iInfo->iCommentsMsg, KUiSub, U(13), w - U(80) - tw);
+        }
+    // the close button, round when pressed
+    TBool pressed = iDown && iPressAct == EPressBtn && iPressArg == EWBCommentsClose;
+    TInt cx = w - U(28), cy = y + U(28);
+    if (pressed) aP.Circle(cx, cy, U(20), KPillDown);
+    aP.Icon(EIcClose, cx, cy, U(18), KUiFg);
+    aP.Rect(0, y + U(56) - 1, w, y + U(56), 0x303030);
+    }
+
+void CUiWatch::PaintComment(TUiPainter& aP, const CUiItem& aIt, TInt y)
+    {
+    TInt w = iSize.iWidth;
+    TPtrC nm(*aIt.iArtist);
+    if (nm.Length() > 1 && nm[0] == '@') nm.Set(nm.Mid(1));     // the letter of the name, not "@"
+    iView.Avatar(aP, aIt.iAvatar, nm, U(12), y + U(12), U(28));
+    // "@name . 2 days ago . 12 likes . 3 replies" in grey, then the text
+    aP.TextFit(U(52), y + U(12), aIt.iSub->Length() ? *aIt.iSub : *aIt.iArtist, KUiSub, U(12), w - U(64));
+    CommentLines(aP, aIt, ETrue, y + U(34));
+    }
+
+void CUiWatch::PaintComMsg(TUiPainter& aP, TInt y)
+    {
+    TInt w = iSize.iWidth;
+    switch (iInfo->iCommentsState)
+        {
+    case ELoadError:
+        {
+        TPtrC why(iInfo->iCommentsMsg && iInfo->iCommentsMsg->Length() ? TPtrC(*iInfo->iCommentsMsg)
+                                                                        : TPtrC(_L("Could not load the comments")));
+        aP.TextCentre(w / 2, y + U(14), why, KUiSub, U(13));
+        aP.TextCentre(w / 2, y + U(38), _L("Tap to try again"), KUiFg, U(13), ETrue);
+        break;
+        }
+    case ELoadOk:
+        aP.TextCentre(w / 2, y + U(24), _L("No comments yet"), KUiSub, U(13));
+        break;
+    default:
+        aP.TextCentre(w / 2, y + U(24), _L("Loading comments"), KUiSub, U(13));
+        break;
+        }
+    }
+
 TInt CUiWatch::RowAt(TInt aContentY) const
     {
     for (TInt i = 0; i < iRows.Count(); i++)
@@ -330,6 +450,14 @@ void CUiWatch::PaintContent(TUiPainter& aP, TInt aY0, TInt aY1)
             {
             const CUiItem* it = NextItem(r.iArg);
             if (it) PaintCard(aP, *it, r.iY);
+            break;
+            }
+        case ERowComHead: PaintComHead(aP, r.iY); break;
+        case ERowComMsg: PaintComMsg(aP, r.iY); break;
+        case ERowComment:
+            {
+            const CUiItem* it = CommentItem(r.iArg);
+            if (it) PaintComment(aP, *it, r.iY);
             break;
             }
         case ERowMsg:
@@ -485,7 +613,27 @@ void CUiWatch::PaintComments(TUiPainter& aP, TInt y)
     TBool pressed = iDown && iPressAct == EPressBtn && iPressArg == EWBComments && !iPressInPills;
     aP.RRect(U(12), y + U(6), w - U(12), y + U(70), U(12), pressed ? KPillDown : KPill);
     aP.Text(U(24), y + U(16), _L("Comments"), KUiFg, U(14), ETrue);
-    aP.TextFit(U(24), y + U(40), _L("Tap to read what people say about this video"), KUiSub, U(12), w - U(60));
+    // once loaded: the count beside it and the first comment, like the app
+    TBool ok = iInfo->iCommentsState == ELoadOk;
+    if (ok && iInfo->iCommentsMsg && iInfo->iCommentsMsg->Length())
+        {
+        TInt tw = aP.Width(_L("Comments"), U(14), ETrue);
+        aP.TextFit(U(24) + tw + U(8), y + U(18), *iInfo->iCommentsMsg, KUiSub, U(12), w - U(60) - tw);
+        }
+    const CUiItem* first = ok ? CommentItem(0) : NULL;
+    if (first)
+        {
+        TBuf<160> t;
+        TPtrC src(first->iTitle->Left(t.MaxLength()));
+        for (TInt i = 0; i < src.Length(); i++)
+            {
+            TText c = src[i];
+            t.Append(c == '\n' || c == '\r' ? TText(' ') : c);
+            }
+        aP.TextFit(U(24), y + U(40), t, KUiFg, U(12), w - U(60));
+        }
+    else
+        aP.TextFit(U(24), y + U(40), _L("Tap to read what people say about this video"), KUiSub, U(12), w - U(60));
     }
 
 void CUiWatch::PaintNextHead(TUiPainter& aP, TInt y)
@@ -632,6 +780,16 @@ TBool CUiWatch::Hit(const TPoint& aPt, TInt& aRow, TInt& aAct, TInt& aArg, TRect
         aArg = EWBComments;
         aBox = TRect(U(12), r.iY + U(6), w - U(12), r.iY + U(70));
         return ETrue;
+    case ERowComHead:
+        if (aPt.iX < w - U(64)) return EFalse;
+        aAct = EPressBtn;
+        aArg = EWBCommentsClose;
+        return ETrue;
+    case ERowComMsg:
+        if (iInfo->iCommentsState != ELoadError) return EFalse;
+        aAct = EPressBtn;
+        aArg = EWBComments;         // try again
+        return ETrue;
     case ERowNextHead:
         if (aPt.iX < w / 2) return EFalse;
         aAct = EPressBtn;
@@ -665,7 +823,8 @@ void CUiWatch::PanelPointer(TInt aType, const TPoint& aPt)
         TInt row = -1;
         if (iStopped || !Hit(aPt, row, iPressAct, iPressArg, iPressBox)) iPressAct = -1;
         if (iPressAct >= 0 && row >= 0 && (iRows[row].iKind == ERowChannel || iRows[row].iKind == ERowComments
-                                           || iRows[row].iKind == ERowNextHead) && iTiles)
+                                           || iRows[row].iKind == ERowNextHead || iRows[row].iKind == ERowComHead)
+            && iTiles)
             iTiles->Invalidate(iRows[row].iY, iRows[row].iY + iRows[row].iH);    // the pressed look
         Kick();
         break;

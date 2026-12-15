@@ -38,7 +38,7 @@ CVideoScreen::CVideoScreen(MVideoScreenObserver& aObs)
       iBarsTicks(0), iStartMs(0), iPosMs(0), iDurMs(0), iVolStep(5), iPermille(-1), iDown(EBtnNone),
       iSeeking(EFalse), iSeekMs(0), iBaseMs(0), iTotalMs(0), iLastWin(ETrue), iStream(EFalse),
       iSeekY(0), iSeekX0(0), iSeekX1(0), iPanelTouch(EFalse), iLastTapT(0), iLastTapSide(0), iPanel(NULL),
-      iTapPaused(EFalse), iMsgTicks(0), iCtl(NULL)
+      iMsgTicks(0), iCtl(NULL)
 {
 }
 
@@ -157,7 +157,7 @@ void CVideoScreen::SetLandscape(TBool aOn)
     if (err != KErrNone) iLandscape = !aOn;
     // portrait: the controls under the picture; full screen: the picture alone while it plays
     iBars = !iLandscape || iState != EPlaying;
-    iTapPaused = EFalse;
+    iBarsTicks = KBarsTicks;
     SetExtentToWholeScreen();       // SizeChanged lays out and places the video
     if (iPanel && iShown) iPanel->PanelResize(iPanelRect.Size());
 }
@@ -288,8 +288,6 @@ void CVideoScreen::Resume()
         iPosMs = 0;
     }
     if (iState != EReady && iState != EPaused && iState != EEnded) return;
-    iTapPaused = EFalse;
-    if (iLandscape && iBars) { iBars = EFalse; PlaceVideo(); }
     iVp->Play();
     iState = EPlaying;
     iBarsTicks = KBarsTicks;
@@ -415,7 +413,7 @@ void CVideoScreen::PlaceVideo()
     win.Move(off);
     TRect clip(win);
     if (iLandscape && iBars) {
-        // full screen, paused: the strips show, the picture is clipped to the band between them
+        // full screen with the controls: the picture is clipped to the band between the strips
         TRect band(0, iTopBar.iBr.iY, Size().iWidth, iBottomBar.iTl.iY);
         band.Move(off);
         clip.Intersection(band);
@@ -435,7 +433,6 @@ void CVideoScreen::ShowBars(TBool aOn)
 {
     iBarsTicks = KBarsTicks;
     if (!iLandscape) aOn = ETrue;                   // portrait: the row sits under the picture
-    else if (aOn && iState == EPlaying) return;     // full screen: never over a playing picture
     if (aOn == iBars) return;
     iBars = aOn;
     if (!aOn && iMsg.Length() && iState >= EReady && iState != EFailed) iMsg.Zero();
@@ -461,6 +458,10 @@ void CVideoScreen::Tick()
         iMsg.Zero();
         DrawDeferred();
     }
+    // full screen: the controls go again after a few seconds of play with no touch
+    if (iLandscape && iBars && iState == EPlaying && !iSeeking && iDown == EBtnNone
+        && iBarsTicks > 0 && --iBarsTicks == 0)
+        ShowBars(EFalse);
     if (iState == EPlaying || iSeeking) DrawDeferred();
 }
 
@@ -512,18 +513,20 @@ void CVideoScreen::Tap(const TPoint& aPt)
         TInt to = Max(0, Min(TotalMs() > 0 ? TotalMs() - 500 : KMaxTInt, PositionMs() + side * KJumpMs));
         iMsg.Copy(side < 0 ? _L("- 10 seconds") : _L("+ 10 seconds"));
         iMsgTicks = KMsgTicks;
-        TBool resume = iTapPaused;      // full screen: the first tap paused; play on from there
         SeekTo(to);
-        if (resume) Resume();
+        if (iLandscape && !iBars) ShowBars(ETrue);    // full screen: the time and "+ 10 seconds" show
+        iBarsTicks = KBarsTicks;
         DrawDeferred();
         return;
     }
     iLastTapT = now;
     iLastTapSide = side;
     if (!video || !iLandscape) return;  // portrait: the controls are always under the picture
-    // full screen: a tap pauses and shows the controls; another tap plays on full screen
-    if (iState == EPlaying) { Pause(); iTapPaused = ETrue; }
-    else if (iState == EPaused || iState == EReady) Resume();
+    // full screen: a tap shows the controls over the picture and it keeps playing (the pause
+    // button is on them); another tap while it plays hides them; paused, they stay
+    if (!iBars) ShowBars(ETrue);
+    else if (iState == EPlaying) ShowBars(EFalse);
+    else iBarsTicks = KBarsTicks;
 }
 
 void CVideoScreen::HandlePointerEventL(const TPointerEvent& aEvent)
@@ -855,7 +858,7 @@ void CVideoScreen::Draw(const TRect& aRect) const
             gc.DrawRect(iBottomBar);
         }
     } else if (bars) {
-        // full screen, paused (or no picture yet): the strips over the picture
+        // full screen with the controls (or no picture yet): the strips over the picture
         gc.SetPenStyle(CGraphicsContext::ENullPen);
         gc.SetBrushStyle(CGraphicsContext::ESolidBrush);
         gc.SetBrushColor(KBar);

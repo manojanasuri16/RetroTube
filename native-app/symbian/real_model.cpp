@@ -109,6 +109,9 @@ CRealModel::~CRealModel()
     delete iDl;
     delete iVideoItem;
     iVideoNext.ResetAndDestroy();
+    iComments.ResetAndDestroy();
+    delete iCommentsMsg;
+    delete iCommentsFor;
     iDlQueue.ResetAndDestroy();
     delete iLocalSel;
     if (iPlayer && iSvc) SaveResume();
@@ -595,6 +598,18 @@ void CRealModel::SuggestReady(TInt aReq, const yt::Vec<yt::Str>& aTexts)
 
 void CRealModel::PageReady(TInt aReq, TReqKind aKind, const yt::Page& aPage)
     {
+    if (aKind == EReqComments && iCommentsReq && aReq == iCommentsReq)
+        {
+        iCommentsReq = 0;
+        TRAPD(cerr, CommentsReadyL(aPage));
+        if (cerr != KErrNone)
+            {
+            iComments.ResetAndDestroy();
+            iCommentsState = ELoadError;
+            }
+        WatchInfo();
+        return;
+        }
     TInt feed = aKind == EReqRelated ? EFeedRelated : EFeedDetail;
     if (aReq != iReq[feed]) return;
     RPointerArray<CUiShelf> sh;
@@ -795,6 +810,16 @@ void CRealModel::ServiceError(TInt aReq, TReqKind aKind, const TDesC& aMsg)
     {
     TBool offline = iSvc->Hub().Net().Offline();
     if (!offline) LogF("service error kind %d", aKind);
+    if (iCommentsReq && aReq == iCommentsReq)
+        {
+        iCommentsReq = 0;
+        iCommentsState = ELoadError;
+        TPtrC why(offline ? TPtrC(_L("Offline: no network")) : TPtrC(aMsg));
+        HBufC* m = why.Alloc();
+        if (m) { delete iCommentsMsg; iCommentsMsg = m; }
+        WatchInfo();
+        return;
+        }
     for (TInt f = 0; f < EFeedCount; f++)
         if (iReq[f] == aReq)
             {

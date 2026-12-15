@@ -2,7 +2,8 @@
 // YouTube app: the title (a tap shows the description), "views . age", the channel row
 // with its picture and the Subscribe button, a sideways row of round buttons (like,
 // dislike, download, background play, save, quality), the comments box, then "Up next"
-// with the autoplay switch and the next videos as big cards.
+// with the autoplay switch and the next videos as big cards. The comments open in the
+// list's place (a header with a close button), so the video plays on above them.
 // It paints into its own bitmap (tiles, like the pages) on its own frame clock, and the
 // video screen (CVideoScreen, a separate window above the view) blits that bitmap.
 // Taps go to the model as EActWatchBtn / EActWatchOpen.
@@ -36,13 +37,19 @@ public:
     void Frame();
 private:
     enum TRowKind { ERowTitle = 0, ERowDesc, ERowChannel, ERowPills, ERowComments, ERowNextHead,
-                    ERowCard, ERowMsg };
+                    ERowCard, ERowMsg, ERowComHead, ERowComment, ERowComMsg };
     struct TRow { TInt iKind; TInt iY; TInt iH; TInt iArg; };
     struct TPill { TInt iBtn; TInt iX; TInt iW; };
     CUiWatch(CUiView& aView);
     void ConstructL();
     void Free();
     void BuildL();
+    void BuildCommentsL(TUiPainter& aP);
+    TInt CommentLines(TUiPainter& aP, const CUiItem& aIt, TBool aDraw, TInt y);
+    void PaintComHead(TUiPainter& aP, TInt y);
+    void PaintComment(TUiPainter& aP, const CUiItem& aIt, TInt y);
+    void PaintComMsg(TUiPainter& aP, TInt y);
+    const CUiItem* CommentItem(TInt aK) const;
     void Rebuild();
     void Kick();
     void Render();
@@ -80,6 +87,8 @@ private:
     TInt iPillsW;
     TInt iTotal;
     TBool iExpanded;                // the description shows
+    TBool iShowingComments;         // the comments are in the list's place
+    TInt iMainScroll;               // where the list was before them
     TBool iDirty;
     // touch
     TBool iDown;

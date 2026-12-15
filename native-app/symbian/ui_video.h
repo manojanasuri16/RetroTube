@@ -145,8 +145,7 @@ private:
     TBool iShown;
     TBool iLandscape;
     TBool iBars;                                // the controls show (portrait: always, under the
-                                                // picture; full screen: only while paused)
-    TBool iTapPaused;                           // full screen: the last tap paused to show them
+                                                // picture; full screen: after a tap, a few seconds)
     TInt iMsgTicks;                             // ticks before a short message goes
     TInt iBarsTicks;                            // ticks left before they hide
     TFileName iPath;

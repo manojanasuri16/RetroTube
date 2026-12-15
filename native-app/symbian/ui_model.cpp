@@ -119,7 +119,8 @@ void CUiLyrics::AppendL(TInt aMs, const char* aLine)
 CUiWatchInfo::CUiWatchInfo()
     : iItem(NULL), iViews(NULL), iAge(NULL), iChannel(NULL), iSubs(NULL), iLikes(NULL), iDesc(NULL),
       iAvatar(NULL), iChannelId(NULL), iLike(0), iSubscribed(-1), iSaved(EFalse), iSignedIn(EFalse),
-      iAutoplay(EFalse), iLoaded(EFalse), iNextLoading(EFalse), iNext(NULL)
+      iAutoplay(EFalse), iLoaded(EFalse), iNextLoading(EFalse), iNext(NULL),
+      iComments(EFalse), iCommentsState(ELoadNone), iCommentsMsg(NULL), iCommentList(NULL)
     {
     }
 
@@ -134,6 +135,7 @@ CUiWatchInfo::~CUiWatchInfo()
     delete iDesc;
     delete iAvatar;
     delete iChannelId;
+    delete iCommentsMsg;
     }
 
 void CUiWatchInfo::SetL(HBufC*& aDst, const TDesC& aText)

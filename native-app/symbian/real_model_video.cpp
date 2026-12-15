@@ -182,6 +182,7 @@ void CRealModel::VideoPosition(TInt aMs) { iWatch->SetPlayPos(aMs); }
 void CRealModel::LeaveVideo()
 {
     if (iVideo) iVideo->Hide();             // first: the player lets go of the window file
+    iCommentsOpen = EFalse;
     if (iHost) iHost->HostWatch(NULL);
     if (iWatch->Busy()) iWatch->Cancel();
     if (iNextReq && iNextMode == ENextVideo) { iSvc->Cancel(iNextReq); iNextReq = 0; }
@@ -192,7 +193,66 @@ void CRealModel::LeaveVideo()
     Notify(EChgPlayer);
 }
 
-void CRealModel::VideoBack() { LeaveVideo(); }
+void CRealModel::VideoBack()
+{
+    if (iCommentsOpen && CommentsForVideo()) { CloseComments(); return; }   // back from the comments first
+    LeaveVideo();
+}
+
+TBool CRealModel::CommentsForVideo() const
+{
+    return iVideoItem && iCommentsFor && *iCommentsFor == *iVideoItem->iId;
+}
+
+void CRealModel::ShowCommentsL()
+{
+    if (!iVideoItem) return;
+    iCommentsOpen = ETrue;
+    if (!CommentsForVideo() || iCommentsState == ELoadError || iCommentsState == ELoadNone) {
+        // (again) from YouTube: a new video, or the last try failed
+        if (iCommentsReq) { iSvc->Cancel(iCommentsReq); iCommentsReq = 0; }
+        iComments.ResetAndDestroy();
+        HBufC8* id = iVideoItem->iId->AllocL();
+        delete iCommentsFor;
+        iCommentsFor = id;
+        delete iCommentsMsg;
+        iCommentsMsg = NULL;
+        TInt r = iSvc->Comments(*id);
+        if (r < 0) {
+            iCommentsState = ELoadError;
+            iCommentsMsg = _L("Could not reach YouTube").AllocL();
+        } else {
+            iCommentsReq = r;
+            iCommentsState = ELoadBusy;
+        }
+        LogF("comments: open, request %d", r);
+    }
+    WatchInfoL(EFalse);
+}
+
+void CRealModel::CloseComments()
+{
+    iCommentsOpen = EFalse;
+    WatchInfo();
+}
+
+void CRealModel::CommentsReadyL(const yt::Page& aPage)
+{
+    iComments.ResetAndDestroy();
+    for (size_t s = 0; s < aPage.shelves.size(); s++)
+        for (size_t i = 0; i < aPage.shelves[s].items.size(); i++) {
+            CUiItem* it = ItemL(aPage.shelves[s].items[i], NULL);
+            if (!it) continue;
+            CleanupStack::PushL(it);
+            iComments.AppendL(it);
+            CleanupStack::Pop(it);
+        }
+    delete iCommentsMsg;
+    iCommentsMsg = NULL;
+    if (!aPage.sub.empty()) iCommentsMsg = UiFromUtf8L(tc::Ptr8(aPage.sub));
+    iCommentsState = ELoadOk;
+    LogF("comments: %d shown", iComments.Count());
+}
 
 void CRealModel::VideoStarted()
 {
@@ -342,6 +402,11 @@ void CRealModel::RateVideo(const CUiItem& aItem, TInt aRating)
 void CRealModel::OpenCommentsL(const CUiItem& aItem)
 {
     if (!iHost) return;
+    // the video on screen: its comments open under it and it plays on, like the app
+    if (iVideo && iVideo->Shown() && iVideoItem && *iVideoItem->iId == *aItem.iId) {
+        ShowCommentsL();
+        return;
+    }
     yt::Str id("CM:");
     id += tc::Str8(*aItem.iId);
     CUiItem* c = CUiItem::NewL(EKindPlaylist, id.c_str(), "Comments", NULL, NULL, NULL, NULL, 0);
@@ -569,6 +634,12 @@ void CRealModel::WatchInfoL(TBool aNewVideo)
     w.iSignedIn = iSvc->SignedIn();
     w.iAutoplay = iSvc->Settings().iAutoplay;
     w.iNextLoading = iNextReq != 0 && iNextMode == ENextVideo;
+    TBool cm = CommentsForVideo();
+    if (!cm) iCommentsOpen = EFalse;            // another video: its own comments, when asked
+    w.iComments = iCommentsOpen;
+    w.iCommentsState = cm ? iCommentsState : ELoadNone;
+    w.iCommentList = &iComments;
+    CUiWatchInfo::SetL(w.iCommentsMsg, cm && iCommentsMsg ? TPtrC(*iCommentsMsg) : TPtrC(KNullDesC));
     if (tc::Ptr8(iSvc->iLastWatch) == *iVideoItem->iId) {
         // the watch page answered: views, age, channel, likes, description
         SetFromUtf8L(w.iViews, iSvc->iLastViews);
@@ -628,6 +699,7 @@ void CRealModel::WatchBtnL(TInt aBtn)
     case EWBSave: AddToPlaylistL(*it); break;
     case EWBQuality: QualityMenuL(); break;
     case EWBComments: OpenCommentsL(*it); break;
+    case EWBCommentsClose: CloseComments(); break;
     case EWBSleep: SleepMenuL(); break;
     case EWBAutoplay: {
         TBool on = !iSvc->Settings().iAutoplay;

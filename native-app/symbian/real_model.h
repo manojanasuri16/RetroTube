@@ -155,6 +155,10 @@ private:
     // the list under the video (CUiWatch): fill it from the watch page and tell the view
     void WatchInfoL(TBool aNewVideo);
     void WatchInfo() { TRAP_IGNORE(WatchInfoL(EFalse)); }
+    void ShowCommentsL();           // open the comments under the video (loads them once)
+    void CloseComments();
+    void CommentsReadyL(const yt::Page& aPage);
+    TBool CommentsForVideo() const;
     void WatchBtnL(TInt aBtn);
     void WatchOpenL(TInt aK);
     void SubscribeDone(TBool aOk);
@@ -286,6 +290,13 @@ private:
     TInt iVideoResumeMs;            // position to start at once the file is ready
     TBool iVideoWasPlayingAudio;
     TBool iVideoNextList;           // iVideoNext is the rest of a list (else related videos)
+    // the comments under the video (the list shows them in its place; the video plays on)
+    RPointerArray<CUiItem> iComments;
+    TInt iCommentsReq;
+    TInt iCommentsState;            // TUiLoad
+    TBool iCommentsOpen;
+    HBufC* iCommentsMsg;            // the count, or why they did not load
+    HBufC8* iCommentsFor;           // the video they belong to
 
     // thumbnails for the UI
     RPointerArray<HBufC8> iThumbQ;
