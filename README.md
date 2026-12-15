@@ -4,6 +4,34 @@ A native YouTube client for the Nokia 808 PureView (Symbian Belle, 360x640 touch
 Avkon C++98 and built with the S60 3.2 SDK (CSL GCCE, gcce urel). No Python, no relay server,
 no PC needed at run time.
 
+
+Unofficial hobby client for personal use, not made or endorsed by YouTube. It can stop working
+when YouTube changes.
+
+## Features
+
+- Home, Subscriptions and You tabs, search with suggestions, channels and playlists, in a layout
+  like the Android YouTube app (big 16:9 video cards, round channel pictures).
+- Watch screen: the video on top, title and description, channel row with Subscribe, like and
+  dislike, comments under the video, Up next with autoplay.
+- Streams while it loads and seeks while playing; quality picker (360p first), portrait and full
+  screen landscape playback, sound-only background play with the volume keys, sleep timer.
+- Downloads videos to the memory card (`F:\YT`).
+- Optional sign-in with a `cookie.txt` from your browser for your own feeds.
+- Picks a working access point by itself (tries each saved connection in turn).
+- Logs to `E:\retrotube_log.txt` to help find problems.
+
+## Requirements and install
+
+- Nokia 808 PureView or another Symbian Belle phone with a 360x640 touch screen. Non-touch
+  phones such as the N79 and N82 cannot use it.
+- Install `RetroTube-Native-<version>.sis` from the releases page to E:. It is self-signed:
+  allow installs of all software in App. mgr. settings.
+- Optional sign-in: put your browser's youtube.com cookies in `cookie.txt` (Netscape format)
+  in `E:\Data\RetroTube\` on the phone, then You > Sign in. The app never writes the cookie to its log.
+
+## Version history
+
 Status: 0.4.6. 0.1.0 ran on the 808 (search and watching). 0.2.0 streams while it loads and
 seeks while playing. 0.3.0 looks like the Android YouTube app: a new icon, big 16:9 video cards
 with the channel picture on Home, Subscriptions, search and channels, 16:9 rows in playlists and
@@ -80,3 +108,7 @@ are not on the watch screen, comments
 show without replies (the first 20 only, no "more"), tapping the channel on the watch screen still
 stops the video (no mini player yet), a streamed video is not kept in the cache (only Download video keeps it),
 browse requests have no field mask yet.
+
+## License
+
+MIT, see `LICENSE`. RetroTube reuses code from RetroYTM and RetroTLS (same author, MIT).
