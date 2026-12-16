@@ -109,6 +109,10 @@ show without replies (the first 20 only, no "more"), tapping the channel on the 
 stops the video (no mini player yet), a streamed video is not kept in the cache (only Download video keeps it),
 browse requests have no field mask yet.
 
+## Credit
+
+If you build on this, a link back to this repository is appreciated.
+
 ## License
 
 MIT, see `LICENSE`. RetroTube reuses code from RetroYTM and RetroTLS (same author, MIT).
